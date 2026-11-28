@@ -9,6 +9,7 @@
 #include "pagmo/utils/multi_objective.hpp"
 
 #include <algorithm>
+#include <format>
 #include <map>
 #include <ranges>
 
@@ -241,6 +242,12 @@ void distributed_solver::evolve(const pagmo::problem& problem, const algorithm_f
         throw std::runtime_error("Cannot evolve, the algorithm factory returned an empty portfolio.");
     }
 
+    // The stopping rule decides where a unit converges, so samples of another rule do not mix in
+    _controller.get_worker_info_repository().start_run(
+        _problemFingerprint.empty() || _stopWindowGenerations == 0
+            ? std::string{}
+            : std::format("{} eps {} w {}", _problemFingerprint, _stopEpsilon, _stopWindowGenerations));
+
     std::vector<std::string> algorithmNames;
     algorithmNames.reserve(algorithms.size());
     for (const auto& algorithm : algorithms)
@@ -414,6 +421,11 @@ bool distributed_solver::wait_until_workers_connect(const size_t workerCount,
 void distributed_solver::set_worker_rejoin_timeout(const std::chrono::milliseconds timeout)
 {
     _controller.set_rejoin_timeout(timeout);
+}
+
+void distributed_solver::set_problem_fingerprint(std::string fingerprint)
+{
+    _problemFingerprint = std::move(fingerprint);
 }
 
 void distributed_solver::set_stopping_point(const double epsilon, const size_t windowGenerations)

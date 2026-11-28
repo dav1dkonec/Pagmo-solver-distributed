@@ -58,6 +58,8 @@ class distributed_solver : public logger_control
     // Stopping point measured on the workers; a window of 0 turns it off
     double _stopEpsilon = 0.0;
     size_t _stopWindowGenerations = 0;
+    // Identifies the problem for calibration; empty files none
+    std::string _problemFingerprint{};
 
     distributed_controller _controller;
     size_t _expectedWorkerCount;
@@ -135,6 +137,9 @@ public:
 
     // Workers report when improvement fell below epsilon (relative) over windowGenerations generations
     void set_stopping_point(double epsilon, size_t windowGenerations);
+
+    // Converged units of the following evolve() calls are filed as calibration of this problem
+    void set_problem_fingerprint(std::string fingerprint);
 
     size_t get_current_worker_count();
 

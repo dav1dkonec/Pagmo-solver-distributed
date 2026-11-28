@@ -227,3 +227,54 @@ TEST_CASE("Worker Info Repository - wait until", "[worker-info]") {
         REQUIRE(repo.wait_until_worker_count(1, std::chrono::milliseconds(5000)));
     }
 }
+
+TEST_CASE("Worker Info Repository - calibration", "[worker-info]") {
+    worker_info_repository repo;
+    repo.worker_joined("w1");
+    const auto key = worker_info_repository::calibration_key("DE", "problem_a");
+
+    SECTION("a converged unit is filed under solver and problem, with its run") {
+        repo.start_run("problem_a");
+        repo.worker_converged("w1", "DE", 320, 105.5);
+        repo.start_run("problem_a");
+        repo.worker_converged("w1", "DE", 160, 120.0);
+
+        const auto samples = repo.get_worker_info("w1")->stopSamples.at(key);
+        REQUIRE(samples.size() == 2);
+        REQUIRE(samples[0].population == 320);
+        REQUIRE(samples[0].generations == 105.5);
+        REQUIRE(samples[1].run == samples[0].run + 1);
+    }
+
+    SECTION("another problem or solver gets its own samples") {
+        repo.start_run("problem_b");
+        repo.worker_converged("w1", "DE", 320, 50.0);
+        repo.worker_converged("w1", "PSO", 320, 60.0);
+
+        const auto info = repo.get_worker_info("w1");
+        REQUIRE(!info->stopSamples.contains(key));
+        REQUIRE(info->stopSamples.size() == 2);
+    }
+
+    SECTION("nothing is filed without a problem fingerprint or for an unknown worker") {
+        repo.worker_converged("w1", "DE", 320, 50.0);
+        repo.start_run("");
+        repo.worker_converged("w1", "DE", 320, 50.0);
+        repo.start_run("problem_a");
+        repo.worker_converged("w2", "DE", 320, 50.0);
+
+        REQUIRE(repo.get_worker_info("w1")->stopSamples.empty());
+        REQUIRE(!repo.get_worker_info("w2").has_value());
+    }
+
+    SECTION("only the newest samples are kept") {
+        repo.start_run("problem_a");
+        for (int i = 0; i < 100; ++i) {
+            repo.worker_converged("w1", "DE", 320, static_cast<double>(i));
+        }
+
+        const auto samples = repo.get_worker_info("w1")->stopSamples.at(key);
+        REQUIRE(samples.size() == 64);
+        REQUIRE(samples.back().generations == 99.0);
+    }
+}

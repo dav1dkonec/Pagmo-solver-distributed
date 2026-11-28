@@ -8,6 +8,8 @@ namespace
 {
     // Weight of the newest sample; the previous average halves after about two more units.
     constexpr double Throughput_Smoothing = 0.3;
+    // Samples kept per node and key; older ones would hardly count once aged anyway
+    constexpr size_t Max_Stop_Samples = 64;
 }
 
 void work_stats::add_sample(const uint64_t workTimeMs, const uint64_t evolveTimeMs, const uint64_t population,
@@ -112,6 +114,40 @@ void worker_info_repository::worker_finished_work(const std::string& workerID, c
                          "islands, work rate {:.5f} ind*gen/ms per node",
                          workerID, workTime, evolveTimeMs, processedPopulation, generationCount, islandCount,
                          wInfo.totalStats.nodeWorkRate);
+}
+
+void worker_info_repository::start_run(std::string problemFingerprint)
+{
+    std::scoped_lock lock(_mtx);
+    ++_runCount;
+    _problemFingerprint = std::move(problemFingerprint);
+    dist_logger()->info("Run {} of problem {}", _runCount, _problemFingerprint.empty() ? "(none)" : _problemFingerprint);
+}
+
+void worker_info_repository::worker_converged(const std::string& workerID, const std::string& algoName,
+                                              const size_t population, const double generations)
+{
+    std::scoped_lock lock(_mtx);
+    if (_problemFingerprint.empty() || !_workerRecords.contains(workerID))
+    {
+        return;
+    }
+
+    auto& samples = _workerRecords.at(workerID).stopSamples[calibration_key(algoName, _problemFingerprint)];
+    if (samples.size() >= Max_Stop_Samples)
+    {
+        samples.erase(samples.begin());
+    }
+    samples.push_back({population, generations, _runCount});
+
+    dist_logger()->info("Calibration sample {} of {}: {} individuals converged in {:.1f} generations, run {}",
+                        samples.size(), workerID, population, generations, _runCount);
+}
+
+std::string worker_info_repository::calibration_key(const std::string& algoName,
+                                                    const std::string& problemFingerprint)
+{
+    return algoName + " @ " + problemFingerprint;
 }
 
 void worker_info_repository::clear()

@@ -8,6 +8,7 @@
 #include <unordered_set>
 #include <pagmo/s11n.hpp>
 #include <boost/serialization/unordered_map.hpp>
+#include <boost/serialization/vector.hpp>
 #include <boost/serialization/version.hpp>
 #include "logger_init.h"
 
@@ -62,6 +63,26 @@ private:
 
 BOOST_CLASS_VERSION(work_stats, 5)
 
+// A unit that converged: its population and the generations it needed, G * e* / e_total
+struct stop_sample
+{
+    uint64_t population{};
+    double generations{};
+    // Controller run it came from, so that a plan can let older samples count less
+    uint64_t run{};
+
+private:
+    friend class boost::serialization::access;
+
+    template <typename Archive>
+    void serialize(Archive& ar, unsigned)
+    {
+        ar & BOOST_SERIALIZATION_NVP(population);
+        ar & BOOST_SERIALIZATION_NVP(generations);
+        ar & BOOST_SERIALIZATION_NVP(run);
+    }
+};
+
 struct worker_info
 {
     work_stats totalStats{};
@@ -69,6 +90,9 @@ struct worker_info
 
     // Islands the worker can run in parallel, as it reported on connecting. Zero until it does.
     size_t coreCount{};
+
+    // Calibration of the stopping point, by calibration_key(); the newest samples only
+    std::unordered_map<std::string, std::vector<stop_sample>> stopSamples{};
 
     // Place to save a timestamp when worker_started_work() is called
     std::chrono::high_resolution_clock::time_point lastWorkStartTime;
@@ -90,10 +114,14 @@ private:
         {
             ar & BOOST_SERIALIZATION_NVP(coreCount);
         }
+        if (version >= 2)
+        {
+            ar & BOOST_SERIALIZATION_NVP(stopSamples);
+        }
     }
 };
 
-BOOST_CLASS_VERSION(worker_info, 1)
+BOOST_CLASS_VERSION(worker_info, 2)
 
 class worker_info_repository
 {
@@ -106,6 +134,11 @@ class worker_info_repository
     std::unordered_set<std::string> _connectedWorkers;
 
     std::unordered_map<std::string, worker_info> _workerRecords;
+
+    // Runs started so far, kept across sessions; the current one is _runCount
+    uint64_t _runCount{};
+    // Problem of the current run; empty files no calibration
+    std::string _problemFingerprint{};
 
 public:
     void worker_joined(const std::string& workerID, worker_info info = worker_info{});
@@ -123,6 +156,16 @@ public:
      * the node; a worker reconnecting with a stored record is admitted by worker_joined().
      */
     void worker_reported_cores(const std::string& workerID, size_t coreCount);
+
+    // Begins a run; converged units are filed under this problem and stopping rule
+    void start_run(std::string problemFingerprint);
+
+    // Files a converged unit as a calibration sample of this node, solver and the run's problem
+    void worker_converged(const std::string& workerID, const std::string& algoName, size_t population,
+                          double generations);
+
+    // Convergence belongs to a solver on a problem, so samples are kept under both
+    static std::string calibration_key(const std::string& algoName, const std::string& problemFingerprint);
 
     // Drops every record, so that settings which could not be read are started over
     void clear();
@@ -146,8 +189,14 @@ private:
     friend class boost::serialization::access;
 
     template <typename Archive>
-    void serialize(Archive& ar, unsigned)
+    void serialize(Archive& ar, const unsigned version)
     {
         ar & BOOST_SERIALIZATION_NVP(_workerRecords);
+        if (version >= 1)
+        {
+            ar & BOOST_SERIALIZATION_NVP(_runCount);
+        }
     }
 };
+
+BOOST_CLASS_VERSION(worker_info_repository, 1)

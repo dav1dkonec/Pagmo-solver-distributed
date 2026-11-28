@@ -124,6 +124,11 @@ void distributed_controller::_handle_Workers_Socket_Msg()
                                     workResults.converged ? "converged" : "still improving", workResults.stopEvaluation,
                                     workResults.evaluations, stopGenerations, allocation.unitGenerations,
                                     workResults.pop.size(), workResults.stopTimeMs);
+                if (workResults.converged)
+                {
+                    _settings().workerInfo.worker_converged(workerId, workResults.algo.get_name(),
+                                                            workResults.pop.size(), stopGenerations);
+                }
             }
             else if (workResults.evaluations != 0)
             {

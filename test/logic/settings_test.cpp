@@ -93,6 +93,27 @@ TEST_CASE("Settings - controller measurements", "[settings]") {
         REQUIRE(info->totalStats.samples == 1);
     }
 
+    SECTION("calibration samples and the run count survive a round trip") {
+        {
+            settings<controller_settings> s(file, false);
+            s().workerInfo.worker_joined("w1");
+            s().workerInfo.start_run("problem_a");
+            s().workerInfo.worker_converged("w1", "DE", 320, 105.5);
+            s.save();
+        }
+
+        settings<controller_settings> s(file, false);
+        const auto samples = s().workerInfo.get_worker_info("w1")->stopSamples.at(
+            worker_info_repository::calibration_key("DE", "problem_a"));
+        REQUIRE(samples.size() == 1);
+        REQUIRE(samples[0].generations == 105.5);
+
+        // The next run continues the count instead of starting over
+        s().workerInfo.start_run("problem_a");
+        s().workerInfo.worker_converged("w1", "DE", 320, 90.0);
+        REQUIRE(s().workerInfo.get_worker_info("w1")->stopSamples.begin()->second[1].run == 2);
+    }
+
     SECTION("measurements from an older version are discarded, not fatal") {
         store_one_measurement();
 
