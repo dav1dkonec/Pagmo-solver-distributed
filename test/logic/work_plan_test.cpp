@@ -199,3 +199,39 @@ TEST_CASE("Work plan - balanced shares", "[work-plan]") {
         REQUIRE(shares.at(0) == 960);
     }
 }
+
+TEST_CASE("Work plan - calibrated generations", "[work-plan]") {
+    SECTION("an uncalibrated node runs the plan's generations") {
+        REQUIRE(planned_generations(fast, 320, 150) == 150);
+    }
+
+    SECTION("a calibrated node runs its own, rounded up") {
+        node_capability node = fast;
+        node.generations = {117.3, 0};
+        REQUIRE(planned_generations(node, 320, 150) == 118);
+        node.generations = {50, 0.125};
+        REQUIRE(planned_generations(node, 320, 150) == 90);
+    }
+
+    SECTION("capacity is the inverse of the time at the planned generations") {
+        node_capability node = slow;
+        for (const generation_model model : {generation_model{110, 0}, generation_model{50, 0.125}}) {
+            node.generations = model;
+            const double deadline = predicted_time(node, 400, planned_generations(node, 400, GEN));
+            REQUIRE(capacity_within(node, deadline, GEN, MIN_ISLAND) == Catch::Approx(400).margin(1));
+        }
+    }
+
+    SECTION("a node needing fewer generations takes a larger share") {
+        node_capability shallow = slow;
+        shallow.generations = {55, 0};
+        node_capability deep = fast;
+        deep.generations = {110, 0};
+
+        const auto uniform = balanced_shares({fast, slow}, 1920, 110, MIN_ISLAND);
+        const auto mixed = balanced_shares({deep, shallow}, 1920, 110, MIN_ISLAND);
+        REQUIRE(mixed.at(1) > uniform.at(1));
+        REQUIRE(predicted_time(deep, mixed.at(0), 110)
+                == Catch::Approx(predicted_time(shallow, mixed.at(1), 55)).epsilon(0.05));
+    }
+}

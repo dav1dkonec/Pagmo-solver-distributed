@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 #include <functional>
 
 #include "distributed_controller.h"
@@ -20,9 +21,9 @@ enum class heterogeneity_policy
     // Shares are sized so that every node runs the full generation count; a node that cannot fill
     // even its smallest island by the deadline is left out
     BY_POPULATION,
-    // As above, except that such a node keeps its smallest island, which the leader gives up from
-    // its own share, and runs fewer generations instead of being left out
-    BY_BOTH,
+    // As above, but each node runs the generations its stopping points were calibrated to, and the
+    // shares are balanced on those; the plan's generation count holds until there are samples
+    BY_CONVERGENCE,
     // Every node gets the same share and the generation count alone is fitted to the deadline
     BY_GENERATIONS
 };
@@ -60,6 +61,8 @@ class distributed_solver : public logger_control
     size_t _stopWindowGenerations = 0;
     // Identifies the problem for calibration; empty files none
     std::string _problemFingerprint{};
+    // Longest cycle by_convergence may plan, by cutting generations; zero sets no limit
+    std::chrono::milliseconds _cycleTimeLimit{};
 
     distributed_controller _controller;
     size_t _expectedWorkerCount;
@@ -110,7 +113,7 @@ public:
                 size_t populationSize,
                 size_t generationCount,
                 size_t cycleCount = 1,
-                size_t minIslandPopSize = 80
+                size_t minIslandPopSize = 40
     );
 
     void set_initial_hints(const std::vector<pagmo::vector_double>& hints);
@@ -138,8 +141,11 @@ public:
     // Workers report when improvement fell below epsilon (relative) over windowGenerations generations
     void set_stopping_point(double epsilon, size_t windowGenerations);
 
-    // Converged units of the following evolve() calls are filed as calibration of this problem
+    // Stopping points of the following evolve() calls are filed as calibration of this problem
     void set_problem_fingerprint(std::string fingerprint);
+
+    // by_convergence cuts every node's generations alike so that the cycle keeps to this
+    void set_cycle_time_limit(std::chrono::milliseconds limit);
 
     size_t get_current_worker_count();
 

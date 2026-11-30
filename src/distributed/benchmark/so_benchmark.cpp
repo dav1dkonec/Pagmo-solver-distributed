@@ -12,7 +12,8 @@ size_t get_so_algorithm_count()
 std::vector<pagmo::algorithm> construct_so_algorithms(const size_t genCount)
 {
     std::vector<pagmo::algorithm> out;
-    out.emplace_back(pagmo::gaco(genCount));
+    // A kernel of 40 instead of 63, so that a node can be planned down to 40 individuals
+    out.emplace_back(pagmo::gaco(genCount, 40));
     out.emplace_back(pagmo::de(genCount));
     out.emplace_back(pagmo::sade(genCount));
     out.emplace_back(pagmo::de1220(genCount));

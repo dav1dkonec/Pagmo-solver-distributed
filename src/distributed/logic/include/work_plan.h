@@ -4,6 +4,16 @@
 #include <vector>
 
 /**
+ * Unit generations a node needs for a share of N individuals, intercept + slope * N, as calibrated
+ * from its stopping points. A zero intercept means no calibration: the plan's generation count holds.
+ */
+struct generation_model
+{
+    double intercept{};
+    double slope{};
+};
+
+/**
  * What the planner knows about one node: how fast it evolves its island with all its cores. The
  * rate is in individuals times generations per millisecond, because that product is the work a
  * unit carries - the same population over twice the generations is twice the computing.
@@ -16,13 +26,17 @@ struct node_capability
     // False while nodeWorkRate is a guess: a node that has not finished a unit yet is credited
     // with the average of the nodes that have, so that it can be planned for at all.
     bool measured;
+    generation_model generations{};
 };
+
+// Unit generations the node is planned for at this share, generationCount when it is not calibrated
+size_t planned_generations(const node_capability& node, size_t share, size_t generationCount);
 
 // Milliseconds the node needs for this share at this generation count
 double predicted_time(const node_capability& node, size_t share, size_t generationCount);
 
 /**
- * The most individuals this node can evolve by the deadline, at this generation count. Fewer than
+ * The most individuals this node can evolve by the deadline, at its planned generations. Fewer than
  * the minimum island size count as none, since such an island cannot be formed.
  */
 size_t capacity_within(const node_capability& node, double deadlineMs, size_t generationCount,
@@ -52,7 +66,7 @@ std::vector<size_t> equal_shares(const std::vector<node_capability>& nodes, size
  * could only become the makespan it was meant to reduce.
  * @param nodes Ordered by descending nodeWorkRate; the first one leads
  * @param populationSize Individuals to divide, which the shares add up to exactly
- * @param generationCount Generations every share is evolved for
+ * @param generationCount Generations a share is evolved for on a node that is not calibrated
  * @param minIslandPopSize Smallest population an island can hold
  * @return One share per node, in the order the nodes were given
  */

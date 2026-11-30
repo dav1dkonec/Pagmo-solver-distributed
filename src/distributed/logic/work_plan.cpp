@@ -1,6 +1,7 @@
 #include "work_plan.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace
@@ -13,6 +14,17 @@ namespace
     }
 }
 
+size_t planned_generations(const node_capability& node, const size_t share, const size_t generationCount)
+{
+    const auto& model = node.generations;
+    if (model.intercept <= 0)
+    {
+        return generationCount;
+    }
+
+    return static_cast<size_t>(std::max(1.0, std::ceil(model.intercept + model.slope * static_cast<double>(share))));
+}
+
 double predicted_time(const node_capability& node, const size_t share, const size_t generationCount)
 {
     const double work = static_cast<double>(share) * static_cast<double>(std::max<size_t>(1, generationCount));
@@ -23,9 +35,25 @@ double predicted_time(const node_capability& node, const size_t share, const siz
 size_t capacity_within(const node_capability& node, const double deadlineMs, const size_t generationCount,
                        const size_t minIslandPopSize)
 {
-    // The rate counts generations, the capacity counts individuals, so the generations divide out
-    const auto reachable = static_cast<size_t>(
-        deadlineMs * node.nodeWorkRate / static_cast<double>(std::max<size_t>(1, generationCount)));
+    // The rate counts individuals times generations, so the work the deadline allows is divided by
+    // the generations; with a slope those grow with the share, N * (a + b * N) = work
+    const double work = deadlineMs * node.nodeWorkRate;
+    const auto& model = node.generations;
+    double share = 0;
+    if (model.intercept <= 0)
+    {
+        share = work / static_cast<double>(std::max<size_t>(1, generationCount));
+    }
+    else if (model.slope > 0)
+    {
+        share = (std::sqrt(model.intercept * model.intercept + 4 * model.slope * work) - model.intercept)
+            / (2 * model.slope);
+    }
+    else
+    {
+        share = work / model.intercept;
+    }
+    const auto reachable = static_cast<size_t>(share);
 
     return reachable < minIslandPopSize ? 0 : reachable;
 }
@@ -73,7 +101,8 @@ std::vector<size_t> balanced_shares(const std::vector<node_capability>& nodes, c
     }
 
     // The leader can always take the whole population alone, so its time for that is the ceiling
-    double feasible = predicted_time(nodes.front(), populationSize, generationCount) + 1;
+    double feasible = predicted_time(nodes.front(), populationSize,
+                                     planned_generations(nodes.front(), populationSize, generationCount)) + 1;
     double tooShort = 0;
 
     const auto fits = [&](const double deadline)

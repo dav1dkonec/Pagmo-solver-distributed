@@ -98,7 +98,7 @@ TEST_CASE("Settings - controller measurements", "[settings]") {
             settings<controller_settings> s(file, false);
             s().workerInfo.worker_joined("w1");
             s().workerInfo.start_run("problem_a");
-            s().workerInfo.worker_converged("w1", "DE", 320, 105.5);
+            s().workerInfo.worker_stopped("w1", "DE", 320, 105.5, false);
             s.save();
         }
 
@@ -110,8 +110,12 @@ TEST_CASE("Settings - controller measurements", "[settings]") {
 
         // The next run continues the count instead of starting over
         s().workerInfo.start_run("problem_a");
-        s().workerInfo.worker_converged("w1", "DE", 320, 90.0);
+        s().workerInfo.worker_stopped("w1", "DE", 320, 90.0, true);
         REQUIRE(s().workerInfo.get_worker_info("w1")->stopSamples.begin()->second[1].run == 2);
+        s.save();
+
+        settings<controller_settings> again(file, false);
+        REQUIRE(again().workerInfo.get_worker_info("w1")->stopSamples.begin()->second[1].censored);
     }
 
     SECTION("measurements from an older version are discarded, not fatal") {

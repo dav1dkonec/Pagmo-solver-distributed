@@ -9,6 +9,7 @@
 #include "pagmo/utils/multi_objective.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <map>
 #include <ranges>
@@ -107,7 +108,25 @@ std::vector<island_assignment> distributed_solver::_generate_work_plan(
         return chosen;
     };
 
-    const auto nodes = rank_nodes(_controller.get_worker_info_repository(), algorithmNames);
+    auto nodes = rank_nodes(_controller.get_worker_info_repository(), algorithmNames);
+
+    // A unit runs its generations on every cycle of the node's own archipelago, so that product
+    // is what the node is measured, calibrated and planned on
+    const size_t unitGenerations = generationCount * _islandCycleCount;
+
+    if (_heterogeneityPolicy == heterogeneity_policy::BY_CONVERGENCE && !algorithmNames.empty())
+    {
+        for (size_t i = 0; i < nodes.size(); ++i)
+        {
+            const auto estimate = _controller.get_worker_info_repository().estimate_generations(
+                nodes.at(i).workerId, algorithmNames.at(i % algorithmNames.size()),
+                static_cast<double>(_stopWindowGenerations));
+            if (estimate)
+            {
+                nodes.at(i).generations = estimate->model;
+            }
+        }
+    }
 
     // OPTION 1: no node to divide by, or the caller asked for an even split regardless of capability
     if (nodes.empty() || _loadBalancingStrategy == load_balancing_strategy::ALL_ISLANDS_EQUAL)
@@ -131,10 +150,6 @@ std::vector<island_assignment> distributed_solver::_generate_work_plan(
 
     // OPTION 2: one island per node that the deadline leaves with work to do, sized so that they
     // all finish at about the same time
-    // A unit runs its generations on every cycle of the node's own archipelago, so that product
-    // is what the node is measured and planned on
-    const size_t unitGenerations = generationCount * _islandCycleCount;
-
     auto shares = _heterogeneityPolicy == heterogeneity_policy::BY_GENERATIONS
                       ? equal_shares(nodes, populationSize, minIslandPopSize)
                       : balanced_shares(nodes, populationSize, unitGenerations, minIslandPopSize);
@@ -144,29 +159,24 @@ std::vector<island_assignment> distributed_solver::_generate_work_plan(
 
     // Only a node that is given a share it cannot finish in time may go less deep, so that the
     // other policies keep the full generation count exactly
-    std::vector<bool> fitDepth(nodes.size(), _heterogeneityPolicy == heterogeneity_policy::BY_GENERATIONS);
+    const bool fitDepth = _heterogeneityPolicy == heterogeneity_policy::BY_GENERATIONS;
 
-    if (_heterogeneityPolicy == heterogeneity_policy::BY_BOTH)
-    {
-        // A node the deadline would leave out keeps its smallest island instead, and the leader
-        // gives up the same number of individuals so that the shares still add up
-        for (size_t i = 1; i < shares.size(); ++i)
-        {
-            if (shares.at(i) >= minIslandPopSize || shares.front() < 2 * minIslandPopSize)
-            {
-                continue;
-            }
-
-            shares.front() -= minIslandPopSize;
-            shares.at(i) = minIslandPopSize;
-            fitDepth.at(i) = true;
-        }
-    }
-
-    // The leader sets the pace by carrying its own share at the full generation count, and the
+    // The leader sets the pace by carrying its own share at its full generations, and the
     // others go as deep as that leaves them
     const size_t leaderPop = ceil_to_multiple(shares.front(), 4);
-    const double deadlineMs = predicted_time(nodes.front(), leaderPop, unitGenerations);
+    const double deadlineMs = predicted_time(nodes.front(), leaderPop,
+                                             planned_generations(nodes.front(), leaderPop, unitGenerations));
+
+    // The limit cuts every node by the same factor, which keeps them finishing together
+    const double limitMs = static_cast<double>(_cycleTimeLimit.count());
+    const double depthFactor = _heterogeneityPolicy == heterogeneity_policy::BY_CONVERGENCE && limitMs > 0
+                                   && deadlineMs > limitMs
+                                   ? limitMs / deadlineMs
+                                   : 1.0;
+    if (depthFactor < 1)
+    {
+        dist_logger()->info("Cycle of {:.0f} s cut to the limit of {:.0f} s", deadlineMs / 1000, limitMs / 1000);
+    }
 
     for (size_t i = 0; i < nodes.size(); ++i)
     {
@@ -184,8 +194,10 @@ std::vector<island_assignment> distributed_solver::_generate_work_plan(
 
         // The leader runs the full count by definition, since the deadline is its own time for it.
         // What fits the deadline is shared out between the node's own cycles.
-        const size_t islandGenerations = i == 0 || !fitDepth.at(i)
-                                             ? generationCount
+        const size_t nodeGenerations = static_cast<size_t>(std::max(
+            1.0, std::floor(depthFactor * static_cast<double>(planned_generations(node, islandPop, unitGenerations)))));
+        const size_t islandGenerations = i == 0 || !fitDepth
+                                             ? (nodeGenerations + _islandCycleCount - 1) / _islandCycleCount
                                              : std::min(generationCount,
                                                         generations_within(node, islandPop, deadlineMs)
                                                             / _islandCycleCount);
@@ -314,6 +326,11 @@ void distributed_solver::evolve(const pagmo::problem& problem, const algorithm_f
     _archipelago.evolve(cycleCount);
     // Clear the hints so they're not re-used next time
     _initialHints.clear();
+}
+
+void distributed_solver::set_cycle_time_limit(const std::chrono::milliseconds limit)
+{
+    _cycleTimeLimit = limit;
 }
 
 void distributed_solver::set_initial_hints(const std::vector<pagmo::vector_double>& hints)

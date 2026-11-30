@@ -14,7 +14,8 @@ std::vector<pagmo::algorithm> construct_mo_algorithms(const size_t genCount)
     out.emplace_back(pagmo::nsga2(genCount));
     out.emplace_back(pagmo::moead(genCount));
     out.emplace_back(pagmo::moead_gen(genCount));
-    out.emplace_back(pagmo::maco(genCount));
+    // A kernel of 40 instead of 63, so that a node can be planned down to 40 individuals
+    out.emplace_back(pagmo::maco(genCount, 40));
     out.emplace_back(pagmo::nspso(genCount));
     out.emplace_back(pagmo::ihs(genCount));
 
