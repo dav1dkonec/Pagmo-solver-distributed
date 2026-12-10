@@ -13,6 +13,7 @@
 #include <cmath>
 #include <format>
 #include <map>
+#include <numeric>
 #include <ranges>
 
 void distributed_solver::_set_island_hints(pagmo::island& isl) const
@@ -211,6 +212,20 @@ std::vector<island_assignment> distributed_solver::_generate_work_plan(
             .populationSize = islandPop, .generationCount = islandGenerations,
             .preferredWorkerId = node.workerId, .algorithmIndex = chooseAlgorithm()
         });
+    }
+
+    // A node left out takes its share with it, and rounding up to whole islands adds individuals
+    const size_t planned = std::accumulate(output.begin(), output.end(), size_t{0},
+                                           [](const size_t sum, const island_assignment& island)
+                                           {
+                                               return sum + island.populationSize;
+                                           });
+    if (planned != populationSize)
+    {
+        dist_logger()->info("This cycle evolves {} of the {} requested individuals: {}", planned, populationSize,
+                            planned < populationSize
+                                ? "the share of the nodes left out is not assigned"
+                                : "shares are rounded up to multiples of 4 and to the minimum population");
     }
 
     return output;
