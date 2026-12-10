@@ -53,25 +53,6 @@ TEST_CASE("Population Tools - select_best_N_individuals", "[pop-tools]") {
 
 }
 
-TEST_CASE("Population Tools - select_best_N_into_new_population", "[pop-tools]") {
-    pagmo::problem prob(pagmo::schwefel(3));
-    pagmo::archipelago archi;
-    archi.push_back(pagmo::island(pagmo::de(100), prob, 20));
-    
-    auto [pops, fits] = merge_populations(archi);
-    
-    SECTION("create new population") {
-        auto newPop = select_best_N_into_new_population(prob, pops, fits, 5);
-        REQUIRE(newPop.size() == 5);
-    }
-    
-    SECTION("population contains valid individuals") {
-        auto newPop = select_best_N_into_new_population(prob, pops, fits, 5);
-        auto x = newPop.get_x();
-        REQUIRE(x.size() == 5);
-    }
-}
-
 TEST_CASE("Population Tools - select_best_individual", "[pop-tools]") {
     pagmo::problem prob(pagmo::schwefel(3));
     pagmo::archipelago archi;

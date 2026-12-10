@@ -1,6 +1,5 @@
 #pragma once
 #include <filesystem>
-#include <numeric>
 #include <thread>
 
 #include "dealer_socket.h"
@@ -13,14 +12,8 @@
 #include "settings.h"
 #include "worker_settings.h"
 #include "zmq_addon.hpp"
-#include "pagmo/archipelago.hpp"
-#include "pagmo/utils/constrained.hpp"
-
-enum class worker_mode
-{
-    SINGLE_THREADED,
-    ARCHIPELAGO_BASED,
-};
+#include "pagmo/algorithm.hpp"
+#include "pagmo/population.hpp"
 
 class distributed_worker : public logger_control
 {
@@ -57,53 +50,20 @@ class distributed_worker : public logger_control
     void _handle_Worker_Socket_Msg();
     void _handle_Thread_Socket_Msg();
 
-    /**
-     * Spawns a new thread and then simply calls algo.evolve(pop), this causes
-     * the evolution algorithm to use only a single CPU core
-     */
-    void _single_threaded_worker(const pagmo::algorithm& algo, pagmo::population& pop, double stopEpsilon,
-                                 size_t stopWindowGenerations);
-
-    /**
-     * Archipelago based worker, causes multiple CPU cores to be used
-     */
-    void _archipelago_based_worker(pagmo::algorithm& algo, pagmo::population& pop, size_t archiCycleCount,
-                                   double stopEpsilon, size_t stopWindowGenerations);
-
-    // Minimal pop size for the archipelago worker's islands
-    size_t _minIslandPopSize;
-
-    /**
-     * Helper function to figure out the optimal island count for this archipelago worker, based on the hardware
-     * core count and capped by what the assigned population can fill at the algorithms' minimum island size
-     * @param totalPopSize Individuals the controller assigned to this worker
-     * @param minIslandPopSize Smallest population the algorithms accept
-     * @return Optimal number of islands
-     */
-    static unsigned _compute_optimal_island_count(size_t totalPopSize, size_t minIslandPopSize);
-
-    /**
-     * Helper function to split the input population among multiple islands
-     */
-    std::vector<pagmo::population>
-    _split_population_for_islands(const pagmo::population& pop, size_t islandCount) const;
-
-    worker_mode _workerMode;
+    // Evolves the unit's one population; its fitness evaluations spread over the node's cores
+    void _evolve_unit(const pagmo::algorithm& algo, pagmo::population& pop, double stopEpsilon,
+                      size_t stopWindowGenerations);
 
 public:
     /**
      * Constructs a distributed worker, which will connect and accept work from a specified controller
      * @param controllerAddress Controller's address
-     * @param workerMode Can be either SINGLE_THREADED (default) or ARCHIPELAGO_BASED
      * @param heartbeatInterval Interval between which the socket sends ping messages
      * @param heartbeatTimeout Peer is considered dead if no ping is received after this interval
      * @param reconnectIvlMax Maximal SYN packet interval (exponentially increases to this value)
      * @param settingsFilePath Location of the worker settings file (including the filename)
-     * @param minIslandPopSize Minimal population size of an island when using archipelago based worker
      */
     explicit distributed_worker(const std::string& controllerAddress,
-                                worker_mode workerMode = worker_mode::SINGLE_THREADED,
-                                size_t minIslandPopSize = 80,
                                 int heartbeatInterval = 2000, // 2 seconds
                                 int heartbeatTimeout = 300000, // 5 minutes
                                 int reconnectIvlMax = 10000, // 10 seconds

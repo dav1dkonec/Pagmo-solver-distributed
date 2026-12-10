@@ -109,9 +109,9 @@ void distributed_controller::_handle_Workers_Socket_Msg()
                 break;
             }
 
-            _settings().workerInfo.worker_finished_work(workerId, workResults.evolvedPopulation,
+            _settings().workerInfo.worker_finished_work(workerId, workResults.pop.size(),
                                                        workResults.algo.get_name(), workResults.evolveTimeMs,
-                                                       workResults.islandCount, allocation.unitGenerations);
+                                                       allocation.unitGenerations);
 
             if (workResults.stopEvaluation != 0)
             {
@@ -278,7 +278,7 @@ void distributed_controller::_allocate_worker_to_island(const std::string& islan
     // Erase this id, worker is no longer free, make a record for this allocation
     _freeWorkersPool.erase(workerId);
     _workAllocationMap.emplace(workerId, work_allocation_record{
-                                   islandId, workData, serializedData.generationCount * serializedData.cycleCount
+                                   islandId, workData, serializedData.generationCount
                                });
 
     dist_logger()->debug("{} has been allocated {}", islandId, workerId);

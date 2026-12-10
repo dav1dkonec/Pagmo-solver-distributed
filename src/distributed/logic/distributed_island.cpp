@@ -47,39 +47,17 @@ std::tuple<pagmo::algorithm, pagmo::population> distributed_island::_load_pagmo_
     return {algo, pop};
 }
 
-void distributed_island::set_preferred_worker(const std::string& preferredWorkerId)
-{
-    _preferredWorkerId = preferredWorkerId;
-}
-
-void distributed_island::set_cycle_count(const size_t cycleCount)
-{
-    _cycleCount = cycleCount;
-}
-
-void distributed_island::clear_preferred_worker()
-{
-    _preferredWorkerId.clear();
-}
-
-void distributed_island::clear_cycle_count()
-{
-    _cycleCount = 1;
-}
-
 distributed_island::distributed_island() : _ctx{new zmq::context_t{}},
                                            _dealerSocket{new distributed::dealer_socket(*_ctx)}
 {
     _islandId = "island_" + uuid::v4::UUID::New().String();
 }
 
-distributed_island::distributed_island(const std::string& preferred_worker_id, const size_t cycle_count,
-                                       const size_t generation_count, const double stop_epsilon,
-                                       const size_t stop_window_generations) :
+distributed_island::distributed_island(const std::string& preferred_worker_id, const size_t generation_count,
+                                       const double stop_epsilon, const size_t stop_window_generations) :
     _ctx{new zmq::context_t{}},
     _dealerSocket{new distributed::dealer_socket(*_ctx)},
     _preferredWorkerId(preferred_worker_id),
-    _cycleCount(cycle_count),
     _generationCount(generation_count),
     _stopEpsilon(stop_epsilon),
     _stopWindowGenerations(stop_window_generations)
@@ -116,7 +94,7 @@ void distributed_island::run_evolve(pagmo::island& isl) const
         dist_logger()->debug("Running distributed island");
         _dealerSocket->connect("ipc://distributed_controller_islands_socket");
         dist_logger()->debug("Distributed island connected");
-        work_container unit{initial_algo, initial_pop, _preferredWorkerId, _cycleCount, _generationCount};
+        work_container unit{initial_algo, initial_pop, _preferredWorkerId, _generationCount};
         unit.stopEpsilon = _stopEpsilon;
         unit.stopWindowGenerations = _stopWindowGenerations;
         _dealerSocket->send(MsgType::ALLOCATE_WORK, unit);

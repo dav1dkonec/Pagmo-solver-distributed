@@ -42,7 +42,6 @@ using algorithm_factory = std::function<std::vector<pagmo::algorithm>(size_t gen
 struct island_assignment
 {
     size_t populationSize;
-    size_t cycleCount;
     size_t generationCount;
     std::string preferredWorkerId;
     size_t algorithmIndex;
@@ -53,9 +52,6 @@ class distributed_solver : public logger_control
     load_balancing_strategy _loadBalancingStrategy;
 
     heterogeneity_policy _heterogeneityPolicy;
-
-    // Cycles of each node's own archipelago per unit; migrants move between its cores only then
-    size_t _islandCycleCount;
 
     // Stopping point measured on the workers; a window of 0 turns it off
     double _stopEpsilon = 0.0;
@@ -100,14 +96,12 @@ public:
      * @param expectedWorkerCount the expected amount of workers, the current amount connected to controller will be used if not specified
      * @param loadBalancingStrategy determines how populations are calculated for each island
      * @param heterogeneityPolicy determines what a node too slow to keep the pace gives up
-     * @param islandCycleCount cycles each node runs its own archipelago for within one unit
      */
     explicit distributed_solver(const std::string& controllerAddress, const size_t expectedWorkerCount = 1,
                                 load_balancing_strategy loadBalancingStrategy =
                                     load_balancing_strategy::BY_PERFORMANCE,
                                 heterogeneity_policy heterogeneityPolicy =
-                                    heterogeneity_policy::BY_POPULATION,
-                                size_t islandCycleCount = 1);
+                                    heterogeneity_policy::BY_POPULATION);
 
     ~distributed_solver();;
 

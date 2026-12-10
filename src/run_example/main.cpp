@@ -119,8 +119,6 @@ void run_controller(const std::string& address, const size_t expectedWorkerCount
 }
 
 void run_worker(const std::string& address,
-                worker_mode mode,
-                size_t minIslandPopSize,
                 const std::string& localCacheDir,
                 const std::filesystem::path& settingsFilePath,
                 bool disableLogging)
@@ -130,8 +128,6 @@ void run_worker(const std::string& address,
     {
         distributed_worker worker{
             address,
-            mode,
-            minIslandPopSize,
             1000,
             3000000,
             10000,
@@ -209,8 +205,6 @@ void print_help(char** argv)
         "\n"
         "Worker options:\n"
         "  --address      <addr>  (default: tcp://localhost:5555)\n"
-        "  --mode         <name>  (default: SINGLE_THREADED)\n"
-        "  --min-pop-size <n>     (default: 80)\n"
         "  --cache-dir    <dir>   (default: worker_cache)\n"
         "  --worker-dir   <name>  Per-worker isolated subdirectory name (default: auto-generated UUID)\n"
         "  --no-worker-isolation  Disable per-worker isolated subdirectory with cache and settings\n"
@@ -227,8 +221,6 @@ struct main_args
     size_t workers = 2;
 
     std::string strategy = "BY_PERFORMANCE";
-    std::string workerMode = "SINGLE_THREADED";
-    size_t minPopSize = 80;
 
     std::string cacheDir = ""; // Set by user
     std::string defaultCacheDirWorker = "worker_cache";
@@ -300,14 +292,6 @@ std::optional<main_args> parse_main_args(const int argc, char** argv)
         else if (a == "--strategy")
         {
             mainArgs.strategy = nextArg();
-        }
-        else if (a == "--mode")
-        {
-            mainArgs.workerMode = nextArg();
-        }
-        else if (a == "--min-pop-size")
-        {
-            mainArgs.minPopSize = std::stoul(nextArg());
         }
         else if (a == "--cache-dir")
         {
@@ -391,10 +375,6 @@ int main(int argc, char* argv[])
         }
         else
         {
-            const worker_mode wm = (ma.workerMode == "ARCHIPELAGO_BASED")
-                                       ? worker_mode::ARCHIPELAGO_BASED
-                                       : worker_mode::SINGLE_THREADED;
-
             const std::filesystem::path baseCacheDir = ma.cacheDir.empty() ? ma.defaultCacheDirWorker : ma.cacheDir;
             std::filesystem::path workerCacheDir;
             std::filesystem::path settingsFile;
@@ -419,8 +399,6 @@ int main(int argc, char* argv[])
 
             run_worker(
                 ma.address.empty() ? ma.defaultAddressWorker : ma.address,
-                wm,
-                ma.minPopSize,
                 workerCacheDir.string(),
                 settingsFile,
                 ma.disableLogging

@@ -89,7 +89,7 @@ void worker_info_repository::worker_reported_cores(const std::string& workerID, 
 
 void worker_info_repository::worker_finished_work(const std::string& workerID, const size_t processedPopulation,
                                                   const std::string& algoName, const uint64_t evolveTimeMs,
-                                                  const size_t islandCount, const size_t generationCount)
+                                                  const size_t generationCount)
 {
     std::scoped_lock lock(_mtx);
     dist_logger()->info("Worker finished work - info collected");
@@ -108,9 +108,9 @@ void worker_info_repository::worker_finished_work(const std::string& workerID, c
     wInfo.totalStats.add_sample(workTime, evolveTimeMs, processedPopulation, generationCount);
     wInfo.statsByAlgorithm[algoName].add_sample(workTime, evolveTimeMs, processedPopulation, generationCount);
 
-    dist_logger()->debug("{} round-trip {} ms, of which {} ms computing {} individuals over {} generations on {} "
-                         "islands, work rate {:.5f} ind*gen/ms per node",
-                         workerID, workTime, evolveTimeMs, processedPopulation, generationCount, islandCount,
+    dist_logger()->debug("{} round-trip {} ms, of which {} ms computing {} individuals over {} generations, "
+                         "work rate {:.5f} ind*gen/ms per node",
+                         workerID, workTime, evolveTimeMs, processedPopulation, generationCount,
                          wInfo.totalStats.nodeWorkRate);
 }
 

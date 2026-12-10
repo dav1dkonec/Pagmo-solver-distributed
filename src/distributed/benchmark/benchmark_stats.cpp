@@ -7,6 +7,7 @@
 #include "benchmark_results_html.h"
 #include "csv_conversion.h"
 #include "path_normalizer.h"
+#include "pagmo/utils/multi_objective.hpp"
 
 std::string benchmark_stats::_get_current_stats_csv()
 {

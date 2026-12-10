@@ -111,10 +111,6 @@ std::vector<island_assignment> distributed_solver::_generate_work_plan(
 
     auto nodes = rank_nodes(_controller.get_worker_info_repository(), algorithmNames);
 
-    // A unit runs its generations on every cycle of the node's own archipelago, so that product
-    // is what the node is measured, calibrated and planned on
-    const size_t unitGenerations = generationCount * _islandCycleCount;
-
     if (_heterogeneityPolicy == heterogeneity_policy::BY_CONVERGENCE && !algorithmNames.empty())
     {
         for (size_t i = 0; i < nodes.size(); ++i)
@@ -141,7 +137,7 @@ std::vector<island_assignment> distributed_solver::_generate_work_plan(
         {
             // Empty worker id, it doesn't matter because all workers get the same amount of work
             output.push_back({
-                .populationSize = islandPop, .cycleCount = _islandCycleCount, .generationCount = generationCount,
+                .populationSize = islandPop, .generationCount = generationCount,
                 .preferredWorkerId = "", .algorithmIndex = chooseAlgorithm()
             });
         }
@@ -153,7 +149,7 @@ std::vector<island_assignment> distributed_solver::_generate_work_plan(
     // all finish at about the same time
     auto shares = _heterogeneityPolicy == heterogeneity_policy::BY_GENERATIONS
                       ? equal_shares(nodes, populationSize, minIslandPopSize)
-                      : balanced_shares(nodes, populationSize, unitGenerations, minIslandPopSize);
+                      : balanced_shares(nodes, populationSize, generationCount, minIslandPopSize);
 
     // The fastest node carries the cycle even when the population is smaller than one island
     shares.front() = std::max(minIslandPopSize, shares.front());
@@ -166,7 +162,7 @@ std::vector<island_assignment> distributed_solver::_generate_work_plan(
     // others go as deep as that leaves them
     const size_t leaderPop = ceil_to_multiple(shares.front(), 4);
     const double deadlineMs = predicted_time(nodes.front(), leaderPop,
-                                             planned_generations(nodes.front(), leaderPop, unitGenerations));
+                                             planned_generations(nodes.front(), leaderPop, generationCount));
 
     // The limit cuts every node by the same factor, which keeps them finishing together
     const double limitMs = static_cast<double>(_cycleTimeLimit.count());
@@ -193,15 +189,12 @@ std::vector<island_assignment> distributed_solver::_generate_work_plan(
         // Make sure it's divisible by 4 (some algorithms require this)
         const size_t islandPop = ceil_to_multiple(shares.at(i), 4);
 
-        // The leader runs the full count by definition, since the deadline is its own time for it.
-        // What fits the deadline is shared out between the node's own cycles.
+        // The leader runs the full count by definition, since the deadline is its own time for it
         const size_t nodeGenerations = static_cast<size_t>(std::max(
-            1.0, std::floor(depthFactor * static_cast<double>(planned_generations(node, islandPop, unitGenerations)))));
+            1.0, std::floor(depthFactor * static_cast<double>(planned_generations(node, islandPop, generationCount)))));
         const size_t islandGenerations = i == 0 || !fitDepth
-                                             ? (nodeGenerations + _islandCycleCount - 1) / _islandCycleCount
-                                             : std::min(generationCount,
-                                                        generations_within(node, islandPop, deadlineMs)
-                                                            / _islandCycleCount);
+                                             ? nodeGenerations
+                                             : std::min(generationCount, generations_within(node, islandPop, deadlineMs));
         if (islandGenerations == 0)
         {
             dist_logger()->info("Leaving {} out of this cycle: it cannot finish a single generation of {} "
@@ -209,13 +202,13 @@ std::vector<island_assignment> distributed_solver::_generate_work_plan(
             continue;
         }
 
-        dist_logger()->debug("{} has been assigned {} individuals over {} generations x {} cycles: {} cores at "
+        dist_logger()->debug("{} has been assigned {} individuals over {} generations: {} cores at "
                              "{:.5f} ind*gen/ms per node, predicted {:.0f} s", node.workerId, islandPop,
-                             islandGenerations, _islandCycleCount, node.coreCount, node.nodeWorkRate,
-                             predicted_time(node, islandPop, islandGenerations * _islandCycleCount) / 1000);
+                             islandGenerations, node.coreCount, node.nodeWorkRate,
+                             predicted_time(node, islandPop, islandGenerations) / 1000);
 
         output.push_back({
-            .populationSize = islandPop, .cycleCount = _islandCycleCount, .generationCount = islandGenerations,
+            .populationSize = islandPop, .generationCount = islandGenerations,
             .preferredWorkerId = node.workerId, .algorithmIndex = chooseAlgorithm()
         });
     }
@@ -225,11 +218,9 @@ std::vector<island_assignment> distributed_solver::_generate_work_plan(
 
 
 distributed_solver::distributed_solver(const std::string& controllerAddress, const size_t expectedWorkerCount,
-    const load_balancing_strategy loadBalancingStrategy, const heterogeneity_policy heterogeneityPolicy,
-    const size_t islandCycleCount):
+    const load_balancing_strategy loadBalancingStrategy, const heterogeneity_policy heterogeneityPolicy):
     _controller(controllerAddress), _expectedWorkerCount(expectedWorkerCount),
-    _loadBalancingStrategy(loadBalancingStrategy), _heterogeneityPolicy(heterogeneityPolicy),
-    _islandCycleCount(std::max<size_t>(1, islandCycleCount))
+    _loadBalancingStrategy(loadBalancingStrategy), _heterogeneityPolicy(heterogeneityPolicy)
 {
     _controller.run_server();
 }
@@ -310,7 +301,7 @@ void distributed_solver::evolve(const pagmo::problem& problem, const algorithm_f
     for (const auto& assignment : workPlan)
     {
         distributed_island dist_island{
-            assignment.preferredWorkerId, assignment.cycleCount, assignment.generationCount, _stopEpsilon,
+            assignment.preferredWorkerId, assignment.generationCount, _stopEpsilon,
             _stopWindowGenerations
         };
         auto isl = pagmo::island{

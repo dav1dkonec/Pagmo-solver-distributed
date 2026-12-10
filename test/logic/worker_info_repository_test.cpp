@@ -51,7 +51,7 @@ TEST_CASE("Worker Info Repository - work tracking", "[worker-info]") {
         repo.worker_started_work("worker1");
         
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        repo.worker_finished_work("worker1", 50, "DE", 12, 1, 1);
+        repo.worker_finished_work("worker1", 50, "DE", 12, 1);
         
         auto info = repo.get_worker_info("worker1");
         REQUIRE(info.has_value());
@@ -67,11 +67,11 @@ TEST_CASE("Worker Info Repository - work tracking", "[worker-info]") {
         
         repo.worker_started_work("worker1");
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        repo.worker_finished_work("worker1", 100, "DE", 5, 1, 1);
+        repo.worker_finished_work("worker1", 100, "DE", 5, 1);
         
         repo.worker_started_work("worker1");
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        repo.worker_finished_work("worker1", 200, "PSO", 7, 1, 1);
+        repo.worker_finished_work("worker1", 200, "PSO", 7, 1);
         
         auto info = repo.get_worker_info("worker1");
         REQUIRE(info->totalStats.processedPopulation == 300);
@@ -83,15 +83,15 @@ TEST_CASE("Worker Info Repository - work tracking", "[worker-info]") {
         
         repo.worker_started_work("worker1");
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        repo.worker_finished_work("worker1", 100, "DE", 4, 1, 1);
+        repo.worker_finished_work("worker1", 100, "DE", 4, 1);
         
         repo.worker_started_work("worker1");
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        repo.worker_finished_work("worker1", 150, "DE", 6, 1, 1);
+        repo.worker_finished_work("worker1", 150, "DE", 6, 1);
         
         repo.worker_started_work("worker1");
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        repo.worker_finished_work("worker1", 50, "PSO", 3, 1, 1);
+        repo.worker_finished_work("worker1", 50, "PSO", 3, 1);
         
         auto info = repo.get_worker_info("worker1");
         REQUIRE(info->statsByAlgorithm["DE"].processedPopulation == 250);
@@ -105,19 +105,19 @@ TEST_CASE("Worker Info Repository - work rate", "[worker-info]") {
     worker_info_repository repo;
     repo.worker_joined("worker1");
 
-    SECTION("the rate is measured for the whole node") {
+    SECTION("the rate is individuals times generations per ms of the whole unit") {
         repo.worker_started_work("worker1");
-        repo.worker_finished_work("worker1", 800, "DE", 100, 4, 1);
+        repo.worker_finished_work("worker1", 800, "DE", 100, 1);
 
-        // 800 individuals in 100 ms is 8 individuals per ms, however many islands carried them
+        // 800 individuals over 1 generation in 100 ms is 8 per ms
         REQUIRE(repo.get_worker_info("worker1")->totalStats.nodeWorkRate == 8.0);
     }
 
     SECTION("a later sample ages the average instead of replacing it") {
         repo.worker_started_work("worker1");
-        repo.worker_finished_work("worker1", 100, "DE", 100, 1, 1);
+        repo.worker_finished_work("worker1", 100, "DE", 100, 1);
         repo.worker_started_work("worker1");
-        repo.worker_finished_work("worker1", 300, "DE", 100, 1, 1);
+        repo.worker_finished_work("worker1", 300, "DE", 100, 1);
 
         const auto throughput = repo.get_worker_info("worker1")->totalStats.nodeWorkRate;
         REQUIRE(throughput > 1.0);
@@ -133,7 +133,7 @@ TEST_CASE("Worker Info Repository - work rate", "[worker-info]") {
 
     SECTION("generations count towards the work, not just individuals") {
         repo.worker_started_work("worker1");
-        repo.worker_finished_work("worker1", 800, "DE", 100, 4, 50);
+        repo.worker_finished_work("worker1", 800, "DE", 100, 50);
 
         // The same unit at 50 generations is 50 times the computing
         REQUIRE(repo.get_worker_info("worker1")->totalStats.nodeWorkRate == 400.0);
@@ -141,14 +141,14 @@ TEST_CASE("Worker Info Repository - work rate", "[worker-info]") {
 
     SECTION("an unstated generation count leaves the rate at individuals per millisecond") {
         repo.worker_started_work("worker1");
-        repo.worker_finished_work("worker1", 800, "DE", 100, 4, 0);
+        repo.worker_finished_work("worker1", 800, "DE", 100, 0);
 
         REQUIRE(repo.get_worker_info("worker1")->totalStats.nodeWorkRate == 8.0);
     }
 
     SECTION("a plain join leaves the work rate record alone") {
         repo.worker_started_work("worker1");
-        repo.worker_finished_work("worker1", 400, "DE", 100, 2, 1);
+        repo.worker_finished_work("worker1", 400, "DE", 100, 1);
 
         repo.worker_joined("worker1");
         REQUIRE(repo.get_worker_info("worker1")->totalStats.nodeWorkRate == 4.0);
@@ -185,7 +185,7 @@ TEST_CASE("Worker Info Repository - error handling", "[worker-info]") {
     
     SECTION("finish work on unknown throws") {
         REQUIRE_THROWS_AS(
-            repo.worker_finished_work("unknown", 100, "DE", 0, 1, 1),
+            repo.worker_finished_work("unknown", 100, "DE", 0, 1),
             std::runtime_error
         );
     }

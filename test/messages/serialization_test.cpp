@@ -21,7 +21,7 @@ TEST_CASE("Serialization - work_container", "[serialize]")
         
         auto deserialized = vector_deserialize<work_container>(serialized);
         REQUIRE(deserialized.preferredWorkerId == "worker_1");
-        REQUIRE(deserialized.cycleCount == 3);
+        REQUIRE(deserialized.generationCount == 3);
         REQUIRE(deserialized.pop.size() == pop.size());
     }
 
@@ -49,7 +49,7 @@ TEST_CASE("Serialization - work_container", "[serialize]")
         auto deserialized = vector_deserialize<work_container>(serialized);
         
         REQUIRE(deserialized.preferredWorkerId == "");
-        REQUIRE(deserialized.cycleCount == 0);
+        REQUIRE(deserialized.generationCount == 0);
     }
     
     SECTION("different algorithms") {

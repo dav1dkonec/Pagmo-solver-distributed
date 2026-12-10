@@ -81,7 +81,7 @@ TEST_CASE("Settings - controller measurements", "[settings]") {
         s().workerInfo.worker_joined("w1");
         s().workerInfo.worker_reported_cores("w1", 4);
         s().workerInfo.worker_started_work("w1");
-        s().workerInfo.worker_finished_work("w1", 320, "DE", 100, 4, 50);
+        s().workerInfo.worker_finished_work("w1", 320, "DE", 100, 50);
         s.save();
     };
 

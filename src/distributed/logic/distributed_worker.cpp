@@ -7,16 +7,11 @@
 #include <iostream>
 
 #include "defines.h"
-#include "population_tools.h"
 #include "stop_tracker.h"
 #include "udp_dll_wrapper.h"
 #include "vector_deserialize.h"
-#include "pagmo/archipelago.hpp"
 #include "pagmo/algorithms/gaco.hpp"
 #include "pagmo/bfe.hpp"
-#include "pagmo/islands/thread_island.hpp"
-#include "pagmo/topologies/fully_connected.hpp"
-#include "pagmo/utils/multi_objective.hpp"
 
 namespace
 {
@@ -26,7 +21,7 @@ namespace
         return std::chrono::duration_cast<std::chrono::milliseconds>(delta).count();
     }
 
-    // One island occupies one core, so this is also how many islands this node can run at once.
+    // Reported to the controller, which plans the node by it
     unsigned detected_core_count()
     {
         const unsigned cores = std::thread::hardware_concurrency();
@@ -158,10 +153,10 @@ void distributed_worker::_handle_Thread_Socket_Msg()
 //# Worker logic
 //#####################################################################################
 
-void distributed_worker::_single_threaded_worker(const pagmo::algorithm& algo, pagmo::population& pop,
-                                                 const double stopEpsilon, const size_t stopWindowGenerations)
+void distributed_worker::_evolve_unit(const pagmo::algorithm& algo, pagmo::population& pop, const double stopEpsilon,
+                                      const size_t stopWindowGenerations)
 {
-    dist_logger()->debug("Single-threaded worker started... ");
+    dist_logger()->debug("Work unit started");
 
     distributed::dealer_socket output{this->_ctx};
     output.set_routing_id("worker_main");
@@ -183,141 +178,6 @@ void distributed_worker::_single_threaded_worker(const pagmo::algorithm& algo, p
 
     work_container results{algo, new_pop};
     results.evolveTimeMs = elapsed_ms(evolveStart);
-    results.evolvedPopulation = pop.size();
-    results.islandCount = 1;
-    report_stopping(results, tracker);
-    output.send(MsgType::WORK_RESULTS, results);
-}
-
-
-unsigned distributed_worker::_compute_optimal_island_count(const size_t totalPopSize,
-                                                          const size_t minIslandPopSize)
-{
-    unsigned islandCount = detected_core_count();
-
-    // More islands than the assignment can fill at the minimum island size would inflate it,
-    // which would silently discard the controller's capability-based split.
-    const auto fillable = static_cast<unsigned>(std::max<size_t>(1, totalPopSize / minIslandPopSize));
-    islandCount = std::min(islandCount, fillable);
-
-    dist_logger()->debug("Using {} islands for {} assigned individuals", islandCount, totalPopSize);
-    return islandCount;
-}
-
-
-std::vector<pagmo::population> distributed_worker::_split_population_for_islands(
-    const pagmo::population& pop, const size_t islandCount) const
-{
-    const size_t totalPopSize = pop.size();
-
-    if (islandCount == 0)
-    {
-        throw std::runtime_error("_split_population_for_islands - Cannot split among 0 islands");
-    }
-
-    const pagmo::problem& prob = pop.get_problem();
-    const size_t seed = pop.get_seed();
-
-    // Round down to the nearest population count divisible by 4, make sure to not go below min pop
-    size_t baseSize = std::max(_minIslandPopSize, totalPopSize / islandCount);
-    baseSize -= baseSize % 4;
-    // The subtraction above can possibly cause empty population
-    if (baseSize == 0)
-        baseSize = 4;
-
-    // We're subtracting, so the population among all islands can be smaller than the total pop
-    const size_t assignedPop = baseSize * islandCount;
-    size_t remainingPop = (assignedPop < totalPopSize) ? totalPopSize - assignedPop : 0;
-
-    std::vector<pagmo::population> islandPops;
-    islandPops.reserve(islandCount);
-
-    size_t mainPopIndex = 0;
-    for (size_t i = 0; i < islandCount; ++i)
-    {
-        // We add extra population to islands if any is remaining after the initial subtractions
-        size_t currentSize = baseSize;
-        if (remainingPop >= 4)
-        {
-            currentSize += 4;
-            remainingPop -= 4;
-        }
-
-        // Only the slots the original population cannot fill are generated at random; each of
-        // those costs a fitness evaluation, while the rest already carry theirs
-        const size_t fromMainPop = std::min(currentSize, totalPopSize - mainPopIndex);
-        pagmo::population islandPop{prob, currentSize - fromMainPop, static_cast<unsigned>(seed + i)};
-
-        for (size_t j = 0; j < fromMainPop; ++j)
-        {
-            islandPop.push_back(pop.get_x()[mainPopIndex], pop.get_f()[mainPopIndex]);
-            ++mainPopIndex;
-        }
-
-        islandPops.emplace_back(std::move(islandPop));
-    }
-
-    return islandPops;
-}
-
-void distributed_worker::_archipelago_based_worker(pagmo::algorithm& algo, pagmo::population& pop,
-                                                   const size_t archiCycleCount, const double stopEpsilon,
-                                                   const size_t stopWindowGenerations)
-{
-    dist_logger()->debug("Archipelago-based worker started... ");
-
-    // 1) Set up socket for communicating with the parent thread
-    distributed::dealer_socket output{this->_ctx};
-    output.set_routing_id("worker_main");
-    output.connect("inproc://thread_socket");
-
-    // Everything from here to step 7 is computation done by this node. The controller
-    // cannot see where its own round-trip measurement ends and this begins.
-    const auto evolveStart = std::chrono::steady_clock::now();
-    // Armed before the split, so all islands report to one tracker: e counts for the whole node
-    const auto tracker = track_stopping(pop, stopEpsilon, stopWindowGenerations);
-
-    // 2) Get island count based on hardware core count
-    const unsigned islandCount = _compute_optimal_island_count(pop.size(), _minIslandPopSize);
-
-    // 3) Construct and initialize islands with our algorithm and population (pop includes problem)
-    pagmo::archipelago archi{pagmo::fully_connected{}};
-    const auto islandPops = _split_population_for_islands(pop, islandCount);
-    size_t evolvedPopulation = 0;
-    for (size_t i = 0; i < islandCount; ++i)
-    {
-        dist_logger()->debug("Archipelago worker island #{} population size: {}", i + 1, islandPops[i].size());
-        evolvedPopulation += islandPops[i].size();
-        // Each island gets its portion of the population
-        archi.push_back(pagmo::island{algo, islandPops[i]});
-    }
-
-    // 4) Run evolution on all islands in parallel
-    dist_logger()->debug("Using algorithm: {}", algo.get_name());
-    archi.evolve(archiCycleCount);
-    archi.wait_check();
-    dist_logger()->info("Node archipelago: {} migrants accepted between {} islands over {} cycles",
-                        archi.get_migration_log().size(), archi.size(), archiCycleCount);
-
-    // 5) Merge individuals (and their fitness) from all islands into two vectors
-    const auto [allPopulations, allFitnesses] = merge_populations(archi);
-    dist_logger()->trace("Size of allPopulations: {}", allPopulations.size());
-
-    // 6) Build a new population containing only the best POPULATION_SIZE individuals
-    auto firstIslPop = archi[0].get_population();
-    const auto newPop = select_best_N_into_new_population(
-        firstIslPop.get_problem(),
-        allPopulations,
-        allFitnesses,
-        pop.size(),
-        firstIslPop.get_seed()
-    );
-
-    // 7) Send the algorithm (taken from the first island) and new population back to controller
-    work_container results{archi[0].get_algorithm(), newPop};
-    results.evolveTimeMs = elapsed_ms(evolveStart);
-    results.evolvedPopulation = evolvedPopulation;
-    results.islandCount = islandCount;
     report_stopping(results, tracker);
     output.send(MsgType::WORK_RESULTS, results);
 }
@@ -344,15 +204,7 @@ void distributed_worker::_start_worker_thread(const std::vector<std::byte>& work
                 // Deserialization loads the UDP library, so it can throw
                 auto wct = vector_deserialize<work_container>(workData);
 
-                if (_workerMode == worker_mode::ARCHIPELAGO_BASED)
-                {
-                    _archipelago_based_worker(wct.algo, wct.pop, wct.cycleCount, wct.stopEpsilon,
-                                              wct.stopWindowGenerations);
-                }
-                else
-                {
-                    _single_threaded_worker(wct.algo, wct.pop, wct.stopEpsilon, wct.stopWindowGenerations);
-                }
+                _evolve_unit(wct.algo, wct.pop, wct.stopEpsilon, wct.stopWindowGenerations);
             }
             catch (const std::exception& e)
             {
@@ -375,8 +227,6 @@ void distributed_worker::_start_worker_thread(const std::vector<std::byte>& work
 //#####################################################################################
 
 distributed_worker::distributed_worker(const std::string& controllerAddress,
-                                       const worker_mode workerMode,
-                                       const size_t minIslandPopSize,
                                        const int heartbeatInterval,
                                        const int heartbeatTimeout,
                                        const int reconnectIvlMax,
@@ -386,9 +236,7 @@ distributed_worker::distributed_worker(const std::string& controllerAddress,
     _heartbeat_timeout(heartbeatTimeout),
     _reconnect_ivl_max(reconnectIvlMax),
     _workerSocket(_ctx),
-    _threadSocket(_ctx),
-    _minIslandPopSize(minIslandPopSize),
-    _workerMode(workerMode)
+    _threadSocket(_ctx)
 {
     // Set ping interval and ping timeout for the worker->controller socket
     _workerSocket.get_socket().set(zmq::sockopt::heartbeat_ivl, _heartbeat_interval);

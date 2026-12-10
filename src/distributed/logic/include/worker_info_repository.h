@@ -109,7 +109,7 @@ public:
     void worker_started_work(const std::string& workerID);
 
     void worker_finished_work(const std::string& workerID, size_t processedPopulation, const std::string& algoName,
-                              uint64_t evolveTimeMs, size_t islandCount, size_t generationCount);
+                              uint64_t evolveTimeMs, size_t generationCount);
 
     /**
      * Records what the worker itself knows about its hardware, see MsgType::WORKER_INFO. This is
