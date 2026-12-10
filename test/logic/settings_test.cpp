@@ -2,6 +2,7 @@
 #include "settings.h"
 #include "worker_settings.h"
 #include "controller_settings.h"
+#include "calibration_repository.h"
 #include <filesystem>
 #include <fstream>
 
@@ -93,31 +94,6 @@ TEST_CASE("Settings - controller measurements", "[settings]") {
         REQUIRE(info->totalStats.samples == 1);
     }
 
-    SECTION("calibration samples and the run count survive a round trip") {
-        {
-            settings<controller_settings> s(file, false);
-            s().workerInfo.worker_joined("w1");
-            s().workerInfo.start_run("problem_a");
-            s().workerInfo.worker_stopped("w1", "DE", 320, 105.5, false);
-            s.save();
-        }
-
-        settings<controller_settings> s(file, false);
-        const auto samples = s().workerInfo.get_worker_info("w1")->stopSamples.at(
-            worker_info_repository::calibration_key("DE", "problem_a"));
-        REQUIRE(samples.size() == 1);
-        REQUIRE(samples[0].generations == 105.5);
-
-        // The next run continues the count instead of starting over
-        s().workerInfo.start_run("problem_a");
-        s().workerInfo.worker_stopped("w1", "DE", 320, 90.0, true);
-        REQUIRE(s().workerInfo.get_worker_info("w1")->stopSamples.begin()->second[1].run == 2);
-        s.save();
-
-        settings<controller_settings> again(file, false);
-        REQUIRE(again().workerInfo.get_worker_info("w1")->stopSamples.begin()->second[1].censored);
-    }
-
     SECTION("measurements from an older version are discarded, not fatal") {
         store_one_measurement();
 
@@ -138,6 +114,46 @@ TEST_CASE("Settings - controller measurements", "[settings]") {
 
         settings<controller_settings> s(file, false);
         REQUIRE(!s().workerInfo.get_worker_info("w1").has_value());
+    }
+
+    std::filesystem::remove(file);
+}
+
+TEST_CASE("Settings - calibration", "[settings]") {
+    const std::string file = "controller_calibration_test_" + std::to_string(time(nullptr)) + ".xml";
+    const auto key = calibration_repository::calibration_key("DE", "problem_a");
+
+    SECTION("samples and the run count survive a round trip") {
+        {
+            settings<calibration_repository> s(file, false);
+            s().start_run("problem_a");
+            s().worker_stopped("w1", "DE", 320, 105.5, false);
+            s.save();
+        }
+
+        settings<calibration_repository> s(file, false);
+        const auto samples = s().samples("w1", key);
+        REQUIRE(samples.size() == 1);
+        REQUIRE(samples[0].generations == 105.5);
+
+        // The next run continues the count instead of starting over
+        s().start_run("problem_a");
+        s().worker_stopped("w1", "DE", 320, 90.0, true);
+        REQUIRE(s().samples("w1", key)[1].run == 2);
+        s.save();
+
+        settings<calibration_repository> again(file, false);
+        REQUIRE(again().samples("w1", key)[1].censored);
+    }
+
+    SECTION("a damaged file is started over, not fatal") {
+        {
+            std::ofstream out{file, std::ios::trunc};
+            out << "not an archive";
+        }
+
+        settings<calibration_repository> s(file, false);
+        REQUIRE(s().samples("w1", key).empty());
     }
 
     std::filesystem::remove(file);

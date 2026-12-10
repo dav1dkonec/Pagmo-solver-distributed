@@ -118,7 +118,7 @@ std::vector<island_assignment> distributed_solver::_generate_work_plan(
     {
         for (size_t i = 0; i < nodes.size(); ++i)
         {
-            const auto estimate = _controller.get_worker_info_repository().estimate_generations(
+            const auto estimate = _controller.get_calibration().estimate_generations(
                 nodes.at(i).workerId, algorithmNames.at(i % algorithmNames.size()),
                 static_cast<double>(_stopWindowGenerations));
             if (estimate)
@@ -255,7 +255,7 @@ void distributed_solver::evolve(const pagmo::problem& problem, const algorithm_f
     }
 
     // The stopping rule decides where a unit converges, so samples of another rule do not mix in
-    _controller.get_worker_info_repository().start_run(
+    _controller.get_calibration().start_run(
         _problemFingerprint.empty() || _stopWindowGenerations == 0
             ? std::string{}
             : std::format("{} eps {} w {}", _problemFingerprint, _stopEpsilon, _stopWindowGenerations));

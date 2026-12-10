@@ -4,6 +4,7 @@
 #include <thread>
 #include <unordered_set>
 
+#include "calibration_repository.h"
 #include "controller_settings.h"
 #include "logger_control.h"
 #include "router_socket.h"
@@ -45,6 +46,8 @@ class distributed_controller
 
     // "Settings" such as worker performance metrics, saved and loaded from the filesystem
     settings<controller_settings> _settings;
+    // Stopping points by node, solver and problem, in a file next to the settings
+    settings<calibration_repository> _calibration;
 
     // Islands which cannot be allocated to any worker (_freeWorkersPool is empty) are stored here along with their data
     std::unordered_map<std::string, std::vector<std::byte>> _islandsWaitingForAlloc{};
@@ -84,4 +87,6 @@ public:
     ~distributed_controller();
 
     worker_info_repository& get_worker_info_repository();
+
+    calibration_repository& get_calibration();
 };

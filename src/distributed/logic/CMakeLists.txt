@@ -5,6 +5,7 @@ add_library(distributed_logic
         distributed_solver.cpp
         work_plan.cpp
         worker_info_repository.cpp
+        calibration_repository.cpp
         worker_settings.cpp
         controller_settings.cpp
 )

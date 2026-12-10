@@ -125,8 +125,8 @@ void distributed_controller::_handle_Workers_Socket_Msg()
                                     workResults.evaluations, stopGenerations, allocation.unitGenerations,
                                     workResults.pop.size(), workResults.stopTimeMs);
                 // A unit still improving at its end needed more, which is filed as a censored sample
-                _settings().workerInfo.worker_stopped(workerId, workResults.algo.get_name(), workResults.pop.size(),
-                                                      stopGenerations, !workResults.converged);
+                _calibration().worker_stopped(workerId, workResults.algo.get_name(), workResults.pop.size(),
+                                              stopGenerations, !workResults.converged);
             }
             else if (workResults.evaluations != 0)
             {
@@ -331,7 +331,8 @@ distributed_controller::distributed_controller(const std::string& controllerAddr
     _reconnect_ivl_max(reconnectIvlMax),
     _workersSocket{_ctx},
     _islandsSocket{_ctx},
-    _settings{settingsFilePath}
+    _settings{settingsFilePath},
+    _calibration{settingsFilePath.parent_path() / "controller_calibration.xml"}
 {
     // Set ping interval and ping timeout for the controller->workers socket
     _workersSocket.get_socket().set(zmq::sockopt::heartbeat_ivl, _heartbeat_interval);
@@ -428,6 +429,7 @@ void distributed_controller::run_server()
 distributed_controller::~distributed_controller()
 {
     _settings.save();
+    _calibration.save();
 
     if (_serverThread.joinable())
     {
@@ -447,4 +449,9 @@ distributed_controller::~distributed_controller()
 worker_info_repository& distributed_controller::get_worker_info_repository()
 {
     return _settings().workerInfo;
+}
+
+calibration_repository& distributed_controller::get_calibration()
+{
+    return _calibration();
 }
