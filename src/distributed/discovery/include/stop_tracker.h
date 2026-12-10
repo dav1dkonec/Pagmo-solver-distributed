@@ -7,6 +7,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include "progress_measure.h"
+
 // Outcome of one work unit: the last evaluation that still paid off.
 struct stop_point
 {
@@ -21,17 +23,19 @@ struct stop_point
 /**
  * Finds the evaluation after which a unit no longer pays off: the last e at which the best fitness
  * improved by at least epsilon (relative) over the last W evaluations, f(e - W) - f(e) >= eps*f(e - W).
- * W is windowGenerations times the population size, f(0) the champion the unit started from and
- * f(e) = f(0) for e < 0.
+ * f is the progress_measure of the best fitness so far, W is windowGenerations times the population
+ * size, f(0) the best individual the unit received (+inf if none was usable) and f(e) = f(0) for e < 0.
  * Re-evaluating an individual the unit received is not search, so it is not counted at all.
  * Evaluations run in parallel, so record() is thread-safe.
  */
 class stop_tracker
 {
 public:
-    stop_tracker(double baseline, size_t window, double epsilon, const std::vector<std::vector<double>>& received = {});
+    stop_tracker(progress_measure measure, size_t window, double epsilon,
+                 const std::vector<std::vector<double>>& received = {});
 
-    void record(const std::vector<double>& x, double fitness);
+    // fitness holds the objectives the measure was made for
+    void record(const std::vector<double>& x, const double* fitness);
     stop_point result() const;
 
 private:
@@ -42,6 +46,7 @@ private:
 
     // Read-only after construction, so lookups need no lock
     const std::unordered_set<std::vector<double>, vector_hash> _received;
+    const progress_measure _measure;
     mutable std::mutex _guard{};
     const double _epsilon;
     const std::chrono::steady_clock::time_point _start{std::chrono::steady_clock::now()};

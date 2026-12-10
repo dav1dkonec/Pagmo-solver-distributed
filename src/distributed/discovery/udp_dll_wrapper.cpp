@@ -42,7 +42,7 @@ pagmo::vector_double udp_dll_wrapper::fitness(const pagmo::vector_double& dv) co
     auto result = _udpPtr->fitness(dv);
     if (_stopTracker && !result.empty())
     {
-        _stopTracker->record(dv, result.front());
+        _stopTracker->record(dv, result.data());
     }
     return result;
 }
@@ -77,13 +77,15 @@ pagmo::vector_double udp_dll_wrapper::batch_fitness(const pagmo::vector_double& 
     auto result = _udpPtr->batch_fitness(v);
     if (_stopTracker)
     {
-        // v holds the candidates one after another, result their fitness vectors likewise
-        const auto nobj = _udpPtr->get_nobj();
-        const auto dim = _udpPtr->get_bounds().first.size();
-        for (size_t i = 0; i * nobj < result.size(); ++i)
+        // v holds the candidates one after another, result their fitness vectors (objectives, then
+        // constraints) likewise; pagmo checks both sizes around this call
+        const auto nf = _udpPtr->get_nobj() + _udpPtr->get_nec() + _udpPtr->get_nic();
+        const auto count = result.size() / nf;
+        const auto dim = count ? v.size() / count : 0;
+        for (size_t i = 0; i < count; ++i)
         {
             const auto begin = v.begin() + static_cast<std::ptrdiff_t>(i * dim);
-            _stopTracker->record({begin, begin + static_cast<std::ptrdiff_t>(dim)}, result[i * nobj]);
+            _stopTracker->record({begin, begin + static_cast<std::ptrdiff_t>(dim)}, result.data() + i * nf);
         }
     }
     return result;

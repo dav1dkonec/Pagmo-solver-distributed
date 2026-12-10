@@ -3,6 +3,7 @@
 #include <cmath>
 #include <functional>
 #include <stdexcept>
+#include <utility>
 
 size_t stop_tracker::vector_hash::operator()(const std::vector<double>& x) const noexcept
 {
@@ -14,12 +15,13 @@ size_t stop_tracker::vector_hash::operator()(const std::vector<double>& x) const
     return seed;
 }
 
-stop_tracker::stop_tracker(const double baseline, const size_t window, const double epsilon,
+stop_tracker::stop_tracker(progress_measure measure, const size_t window, const double epsilon,
                            const std::vector<std::vector<double>>& received) :
     _received(received.begin(), received.end()),
+    _measure(std::move(measure)),
     _epsilon(epsilon),
-    _bestRing(window, baseline),
-    _best(baseline)
+    _bestRing(window, _measure.best_received()),
+    _best(_measure.best_received())
 {
     if (window == 0)
     {
@@ -27,12 +29,15 @@ stop_tracker::stop_tracker(const double baseline, const size_t window, const dou
     }
 }
 
-void stop_tracker::record(const std::vector<double>& x, const double fitness)
+void stop_tracker::record(const std::vector<double>& x, const double* const fitnessVector)
 {
     if (_received.contains(x))
     {
         return;
     }
+
+    // Outside the lock: the measure is read-only
+    const double fitness = _measure(fitnessVector);
 
     std::scoped_lock lock{_guard};
 
@@ -45,8 +50,9 @@ void stop_tracker::record(const std::vector<double>& x, const double fitness)
 
     // Before overwriting, the slot holds f(e - W); every slot starts with f(0)
     double& slot = _bestRing[e % _bestRing.size()];
-    // A strict decrease first, so that a zero fitness does not count as improving forever
-    if (_best < slot && slot - _best >= _epsilon * std::abs(slot))
+    // A strict decrease first, so that a zero fitness does not count as improving forever.
+    // Out of an infinite start any finite value is significant, whatever epsilon.
+    if (_best < slot && (std::isinf(slot) || slot - _best >= _epsilon * std::abs(slot)))
     {
         _lastSignificant = e;
         _lastSignificantMs = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(

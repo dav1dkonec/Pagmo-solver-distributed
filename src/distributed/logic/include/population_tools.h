@@ -7,6 +7,7 @@
 #include "pagmo/types.hpp"
 #include "pagmo/utils/multi_objective.hpp"
 #include "pagmo/utils/constrained.hpp"
+#include "fitness_order.h"
 
 /**
  * Helper function to merge the population of all islands (and their fitness) into two vectors
@@ -27,36 +28,6 @@ inline std::tuple<std::vector<pagmo::vector_double>, std::vector<pagmo::vector_d
     }
 
     return {allPopulations, allFitnesses};
-}
-
-/**
- * Selects best N individuals of a single objective problem
- * @returns Indexes of the best N individuals
- */
-inline std::vector<pagmo::pop_size_t> select_best_N_so(const pagmo::problem& prob,
-                                                       const std::vector<pagmo::vector_double>& fitness,
-                                                       const std::size_t N)
-{
-    if (prob.get_nc() == 0)
-    {
-        // Non-constrained version
-        std::vector<pagmo::pop_size_t> idx(fitness.size());
-        std::iota(idx.begin(), idx.end(), static_cast<pagmo::pop_size_t>(0));
-
-        std::sort(idx.begin(), idx.end(),
-                  [&fitness](auto a, auto b)
-                  {
-                      return fitness[a][0] < fitness[b][0];
-                  });
-
-        idx.resize(N);
-        return idx;
-    }
-
-    // Constrained version
-    auto idx = pagmo::sort_population_con(fitness, prob.get_nec(), prob.get_c_tol());
-    idx.resize(N);
-    return idx;
 }
 
 /**
@@ -88,28 +59,28 @@ inline pagmo::population build_new_population(
 }
 
 /**
- * Get indexes of best N individuals from the provided allFitnesses vector
+ * Get indexes of best N individuals from the provided allFitnesses vector, best first
+ * @param better Rule to rank by; SmartCGMS's default rule when empty
  */
 inline std::vector<pagmo::pop_size_t> get_best_N_individuals_indexes(const pagmo::problem& prob,
                                                                      const std::vector<pagmo::vector_double>& allFitness,
-                                                                     std::size_t N)
+                                                                     std::size_t N,
+                                                                     const fitness_comparator& better = {})
 {
-    const bool isMultiObjective = prob.get_nobj() > 1;
-    std::vector<pagmo::pop_size_t> bestIndividualIndexes;
-    // Individuals in a population need to be sorted differently depending on if it's a multi-objective or single-objective problem
-    if (isMultiObjective)
+    std::vector<pagmo::pop_size_t> idx;
+    if (prob.get_nc() > 0 && prob.get_nobj() == 1)
     {
-        // Select_best_N_mo doesn't ensure that "rank 0" solutions are before the "rank 1" solutions, is this intended?
-        //bestIndividualIndexes = pagmo::select_best_N_mo(allFitness, N);
-        auto sortedIndexes = pagmo::sort_population_mo(allFitness);
-        bestIndividualIndexes.assign(sortedIndexes.begin(), sortedIndexes.begin() + std::min(N, sortedIndexes.size()));
-    }
-    else
-    {
-        bestIndividualIndexes = select_best_N_so(prob, allFitness, N);
+        // Constraints are pagmo's to weigh
+        idx = pagmo::sort_population_con(allFitness, prob.get_nec(), prob.get_c_tol());
+        idx.resize(std::min(N, idx.size()));
+        return idx;
     }
 
-    return bestIndividualIndexes;
+    for (const size_t i : rank_best(allFitness, prob.get_nobj(), N, better))
+    {
+        idx.push_back(static_cast<pagmo::pop_size_t>(i));
+    }
+    return idx;
 }
 
 /**
@@ -146,10 +117,12 @@ inline std::vector<pagmo::vector_double> select_best_N_individuals(const pagmo::
                                                                    const std::vector<pagmo::vector_double>&
                                                                    allPopulations,
                                                                    const std::vector<pagmo::vector_double>& allFitness,
-                                                                   std::size_t N)
+                                                                   std::size_t N,
+                                                                   const fitness_comparator& better = {})
 {
     std::vector<pagmo::vector_double> output{};
-    const std::vector<pagmo::pop_size_t> bestIndividualIndexes = get_best_N_individuals_indexes(prob, allFitness, N);
+    const std::vector<pagmo::pop_size_t> bestIndividualIndexes =
+        get_best_N_individuals_indexes(prob, allFitness, N, better);
 
     // Fill the output object
     for (const size_t idx : bestIndividualIndexes)

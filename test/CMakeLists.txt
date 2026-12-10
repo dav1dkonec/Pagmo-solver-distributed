@@ -16,9 +16,11 @@ add_executable(unit_tests_distributed_solver
     
     # Phase 3: Utilities & Helpers
     logic/population_tools_test.cpp
+    logic/comparator_policies_test.cpp
     logic/settings_test.cpp
     utils/platform_utils_test.cpp
     utils/logger_init_test.cpp
+    utils/fitness_order_test.cpp
     
     # Phase 4: Core Domain Logic
     logic/worker_info_repository_test.cpp
@@ -28,6 +30,7 @@ add_executable(unit_tests_distributed_solver
     # Phase 5: Discovery Layer
     discovery/udp_registry_test.cpp
     discovery/stop_tracker_test.cpp
+    discovery/progress_measure_test.cpp
     
     # Phase 6: Socket Layer
     sockets/socket_roundtrip_test.cpp

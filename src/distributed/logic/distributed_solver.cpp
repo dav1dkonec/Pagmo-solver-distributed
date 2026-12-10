@@ -1,6 +1,7 @@
 #include "distributed_solver.h"
 
 #include "logger_init.h"
+#include "comparator_policies.h"
 #include "distributed_island.h"
 #include "number_utils.h"
 #include "work_plan.h"
@@ -314,7 +315,7 @@ void distributed_solver::evolve(const pagmo::problem& problem, const algorithm_f
         };
         auto isl = pagmo::island{
             dist_island, portfolio_for(assignment.generationCount).at(assignment.algorithmIndex), problem,
-            assignment.populationSize
+            assignment.populationSize, comparator_replace{_better}, comparator_select{_better}
         };
         // We set the initial population to this island (hints) if there are any
         _set_island_hints(isl);
@@ -331,6 +332,11 @@ void distributed_solver::evolve(const pagmo::problem& problem, const algorithm_f
 void distributed_solver::set_cycle_time_limit(const std::chrono::milliseconds limit)
 {
     _cycleTimeLimit = limit;
+}
+
+void distributed_solver::set_comparator(fitness_comparator better)
+{
+    _better = std::move(better);
 }
 
 void distributed_solver::set_initial_hints(const std::vector<pagmo::vector_double>& hints)
@@ -413,7 +419,8 @@ std::vector<pagmo::vector_double> distributed_solver::get_best_N_individuals(con
         _archipelago.begin()->get_population().get_problem(),
         allPopulations,
         allFitnesses,
-        N
+        N,
+        _better
     );
 
     return bestIndividuals;

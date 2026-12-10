@@ -39,19 +39,20 @@ namespace
         return 8;
     }
 
-    // Arms the tracker on pop's problem; the copies the unit evolves share it. Single-objective only.
+    // Arms the tracker on pop's problem; the copies the unit evolves share it
     std::shared_ptr<stop_tracker> track_stopping(pagmo::population& pop, const double epsilon,
                                                  const size_t windowGenerations)
     {
         auto* wrapper = pop.get_problem().extract<udp_dll_wrapper>();
-        if (windowGenerations == 0 || pop.size() == 0 || !wrapper || pop.get_problem().get_nobj() != 1)
+        if (windowGenerations == 0 || pop.size() == 0 || !wrapper)
         {
             return {};
         }
 
-        // The individuals the unit starts from, so that re-evaluating them is not counted as search
-        auto tracker = std::make_shared<stop_tracker>(pop.champion_f().front(), windowGenerations * pop.size(),
-                                                      epsilon, pop.get_x());
+        // Progress is measured against the individuals the unit starts from, and re-evaluating
+        // them is not counted as search
+        auto tracker = std::make_shared<stop_tracker>(progress_measure{pop.get_problem().get_nobj(), pop.get_f()},
+                                                      windowGenerations * pop.size(), epsilon, pop.get_x());
         wrapper->set_stop_tracker(tracker);
         return tracker;
     }

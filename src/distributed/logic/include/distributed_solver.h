@@ -3,6 +3,7 @@
 #include <functional>
 
 #include "distributed_controller.h"
+#include "fitness_order.h"
 #include "pagmo/archipelago.hpp"
 
 enum class load_balancing_strategy
@@ -63,6 +64,8 @@ class distributed_solver : public logger_control
     std::string _problemFingerprint{};
     // Longest cycle by_convergence may plan, by cutting generations; zero sets no limit
     std::chrono::milliseconds _cycleTimeLimit{};
+    // Picks the result and the migrants; SmartCGMS's default rule when empty
+    fitness_comparator _better{};
 
     distributed_controller _controller;
     size_t _expectedWorkerCount;
@@ -146,6 +149,9 @@ public:
 
     // by_convergence cuts every node's generations alike so that the cycle keeps to this
     void set_cycle_time_limit(std::chrono::milliseconds limit);
+
+    // Decides which individuals are better, here in the controller; workers keep the default rule
+    void set_comparator(fitness_comparator better);
 
     size_t get_current_worker_count();
 
