@@ -6,6 +6,7 @@
 #include "number_utils.h"
 #include "work_plan.h"
 #include "population_tools.h"
+#include "pagmo/bfe.hpp"
 #include "pagmo/r_policies/fair_replace.hpp"
 #include "pagmo/topologies/fully_connected.hpp"
 #include "pagmo/utils/multi_objective.hpp"
@@ -384,12 +385,13 @@ void distributed_solver::evolve(const pagmo::problem& problem, const algorithm_f
         };
         const auto& algorithm = portfolio_for(assignment.generationCount).at(assignment.algorithmIndex);
 
+        // The initial population is evaluated on all of this machine's cores, by pagmo::bfe
         if (_populationFree.contains(algorithm.get_name()))
         {
             // A local method from the same point computes the same on every node, so each island
             // starts from a hint of its own and keeps its point instead of taking migrants
             auto isl = pagmo::island{
-                dist_island, algorithm, problem, assignment.populationSize, pagmo::fair_replace{0},
+                dist_island, algorithm, problem, pagmo::bfe{}, assignment.populationSize, pagmo::fair_replace{0},
                 comparator_select{_better}
             };
             if (startsGiven < _initialHints.size())
@@ -404,7 +406,7 @@ void distributed_solver::evolve(const pagmo::problem& problem, const algorithm_f
         else
         {
             auto isl = pagmo::island{
-                dist_island, algorithm, problem, assignment.populationSize,
+                dist_island, algorithm, problem, pagmo::bfe{}, assignment.populationSize,
                 comparator_replace{_better}, comparator_select{_better}
             };
             // We set the initial population to this island (hints) if there are any
