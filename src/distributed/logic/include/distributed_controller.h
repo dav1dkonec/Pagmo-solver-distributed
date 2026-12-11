@@ -1,6 +1,7 @@
 #pragma once
 #include <atomic>
 #include <chrono>
+#include <mutex>
 #include <thread>
 #include <unordered_set>
 
@@ -59,6 +60,9 @@ class distributed_controller
     std::unordered_map<std::string, std::chrono::steady_clock::time_point> _departedWorkers{};
     // How long a departed worker keeps its unit; atomic because the solver sets it from another thread
     std::atomic<long long> _rejoinTimeoutMs{60'000};
+    // Algorithms that evolve no population; set by the solver, read when results arrive
+    std::unordered_set<std::string> _populationFree{};
+    std::mutex _populationFreeGuard{};
 
     void _expire_departed_workers();
 
@@ -83,6 +87,9 @@ public:
 
     // A worker that drops off and is not back within this long loses its unit to another node
     void set_rejoin_timeout(std::chrono::milliseconds timeout);
+
+    // A unit of these runs one start on one core, so it measures the algorithm, not the node
+    void set_population_free_algorithms(std::unordered_set<std::string> names);
 
     ~distributed_controller();
 

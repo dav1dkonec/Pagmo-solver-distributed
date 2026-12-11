@@ -1,6 +1,7 @@
 #pragma once
 #include <chrono>
 #include <functional>
+#include <unordered_set>
 
 #include "distributed_controller.h"
 #include "fitness_order.h"
@@ -62,6 +63,8 @@ class distributed_solver : public logger_control
     std::chrono::milliseconds _cycleTimeLimit{};
     // Picks the result and the migrants; SmartCGMS's default rule when empty
     fitness_comparator _better{};
+    // Algorithms that evolve no population, by name: local methods that start from one point
+    std::unordered_set<std::string> _populationFree{};
 
     distributed_controller _controller;
     size_t _expectedWorkerCount;
@@ -146,6 +149,9 @@ public:
 
     // Decides which individuals are better, here in the controller; workers keep the default rule
     void set_comparator(fitness_comparator better);
+
+    // Each node running one of these gets one individual to start from, and generations by its speed
+    void set_population_free_algorithms(std::unordered_set<std::string> names);
 
     size_t get_current_worker_count();
 

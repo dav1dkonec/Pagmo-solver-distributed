@@ -109,9 +109,15 @@ void distributed_controller::_handle_Workers_Socket_Msg()
                 break;
             }
 
-            _settings().workerInfo.worker_finished_work(workerId, workResults.pop.size(),
-                                                       workResults.algo.get_name(), workResults.evolveTimeMs,
-                                                       allocation.unitGenerations);
+            const auto algoName = workResults.algo.get_name();
+            const bool nodeSample = [&]
+            {
+                std::scoped_lock lock{_populationFreeGuard};
+                return !_populationFree.contains(algoName);
+            }();
+            _settings().workerInfo.worker_finished_work(workerId, workResults.pop.size(), algoName,
+                                                       workResults.evolveTimeMs, allocation.unitGenerations,
+                                                       nodeSample);
 
             if (workResults.stopEvaluation != 0)
             {
@@ -403,6 +409,12 @@ void distributed_controller::_expire_departed_workers()
 void distributed_controller::set_rejoin_timeout(const std::chrono::milliseconds timeout)
 {
     _rejoinTimeoutMs.store(timeout.count());
+}
+
+void distributed_controller::set_population_free_algorithms(std::unordered_set<std::string> names)
+{
+    std::scoped_lock lock{_populationFreeGuard};
+    _populationFree = std::move(names);
 }
 
 void distributed_controller::run_server()

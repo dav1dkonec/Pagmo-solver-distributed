@@ -113,6 +113,19 @@ TEST_CASE("Worker Info Repository - work rate", "[worker-info]") {
         REQUIRE(repo.get_worker_info("worker1")->totalStats.nodeWorkRate == 8.0);
     }
 
+    SECTION("a unit that does not use the whole node counts for its algorithm only") {
+        repo.worker_started_work("worker1");
+        repo.worker_finished_work("worker1", 800, "DE", 100, 1);
+        repo.worker_started_work("worker1");
+        repo.worker_finished_work("worker1", 1, "NEWUOA", 100, 50, false);
+
+        const auto info = repo.get_worker_info("worker1");
+        REQUIRE(info->totalStats.nodeWorkRate == 8.0);
+        REQUIRE(info->totalStats.samples == 1);
+        // One start over 50 generations in 100 ms is 0.5 per ms
+        REQUIRE(info->statsByAlgorithm.at("NEWUOA").nodeWorkRate == 0.5);
+    }
+
     SECTION("a later sample ages the average instead of replacing it") {
         repo.worker_started_work("worker1");
         repo.worker_finished_work("worker1", 100, "DE", 100, 1);
