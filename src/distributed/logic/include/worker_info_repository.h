@@ -143,6 +143,8 @@ private:
     template <typename Archive>
     void serialize(Archive& ar, unsigned)
     {
+        // The server thread changes records while the file is written
+        std::scoped_lock lock(_mtx);
         ar & BOOST_SERIALIZATION_NVP(_workerRecords);
     }
 };

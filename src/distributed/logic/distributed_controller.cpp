@@ -140,6 +140,9 @@ void distributed_controller::_handle_Workers_Socket_Msg()
                                     workResults.evaluations);
             }
 
+            _settings.save();
+            _calibration.save();
+
             // Pass results from worker to island
             _islandsSocket.send(allocation.islandId, MsgType::WORK_RESULTS, binary);
 
@@ -154,6 +157,7 @@ void distributed_controller::_handle_Workers_Socket_Msg()
         {
             const auto request = vector_deserialize<worker_info_request>(binary);
             _settings().workerInfo.worker_reported_cores(workerId, request.core_count);
+            _settings.save();
         }
         break;
 
@@ -337,8 +341,8 @@ distributed_controller::distributed_controller(const std::string& controllerAddr
     _reconnect_ivl_max(reconnectIvlMax),
     _workersSocket{_ctx},
     _islandsSocket{_ctx},
-    _settings{settingsFilePath},
-    _calibration{settingsFilePath.parent_path() / "controller_calibration.xml"}
+    _settings{settingsFilePath, false},
+    _calibration{settingsFilePath.parent_path() / "controller_calibration.xml", false}
 {
     // Set ping interval and ping timeout for the controller->workers socket
     _workersSocket.get_socket().set(zmq::sockopt::heartbeat_ivl, _heartbeat_interval);
@@ -440,9 +444,6 @@ void distributed_controller::run_server()
 
 distributed_controller::~distributed_controller()
 {
-    _settings.save();
-    _calibration.save();
-
     if (_serverThread.joinable())
     {
         // This should shut down the poller and its thread
@@ -452,6 +453,10 @@ distributed_controller::~distributed_controller()
 
         _serverThread.join();
     }
+
+    // Only once the server thread is gone, so that nothing changes while the files are written
+    _settings.save();
+    _calibration.save();
 }
 
 //####################################################################################

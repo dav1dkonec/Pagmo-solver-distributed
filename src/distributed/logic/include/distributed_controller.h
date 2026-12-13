@@ -45,7 +45,8 @@ class distributed_controller
     distributed::router_socket _islandsSocket;
     std::thread _serverThread;
 
-    // "Settings" such as worker performance metrics, saved and loaded from the filesystem
+    // "Settings" such as worker performance metrics, saved and loaded from the filesystem; both are
+    // read from two threads, so they are saved only by the server thread, after a change
     settings<controller_settings> _settings;
     // Stopping points by node, solver and problem, in a file next to the settings
     settings<calibration_repository> _calibration;

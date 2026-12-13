@@ -80,7 +80,12 @@ namespace
         // has already been measured on the algorithm it is about to run, that figure is the better one.
         for (size_t i = 0; i < nodes.size() && !algorithmNames.empty(); ++i)
         {
+            // A worker that left since the ranking keeps its node rate; its unit goes to any free worker
             const auto info = repo.get_worker_info(nodes.at(i).workerId);
+            if (!info)
+            {
+                continue;
+            }
             const auto byAlgo = info->statsByAlgorithm.find(algorithmNames.at(i % algorithmNames.size()));
 
             if (byAlgo != info->statsByAlgorithm.end() && byAlgo->second.samples > 0)

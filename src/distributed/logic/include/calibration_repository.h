@@ -96,6 +96,8 @@ private:
     template <typename Archive>
     void serialize(Archive& ar, unsigned)
     {
+        // The server thread files samples while the file is written
+        std::scoped_lock lock(_mtx);
         ar & BOOST_SERIALIZATION_NVP(_samples);
         ar & BOOST_SERIALIZATION_NVP(_runCount);
     }
