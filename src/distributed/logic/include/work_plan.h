@@ -6,12 +6,18 @@
 /**
  * Unit generations a node needs for a share of N individuals, intercept + slope * N, as calibrated
  * from its stopping points. A zero intercept means no calibration: the plan's generation count holds.
+ * The line is not extrapolated: N outside the calibrated populations is taken at the nearer end.
  */
 struct generation_model
 {
     double intercept{};
     double slope{};
+    double minPopulation{};
+    double maxPopulation{};
 };
+
+// Generations the model gives for a share, with the share held within the calibrated populations
+double model_generations(const generation_model& model, double share);
 
 /**
  * What the planner knows about one node: how fast it evolves its island with all its cores. The

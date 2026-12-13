@@ -14,6 +14,16 @@ namespace
     }
 }
 
+double model_generations(const generation_model& model, const double share)
+{
+    if (model.slope == 0)
+    {
+        return model.intercept;
+    }
+
+    return model.intercept + model.slope * std::clamp(share, model.minPopulation, model.maxPopulation);
+}
+
 size_t planned_generations(const node_capability& node, const size_t share, const size_t generationCount)
 {
     const auto& model = node.generations;
@@ -22,7 +32,7 @@ size_t planned_generations(const node_capability& node, const size_t share, cons
         return generationCount;
     }
 
-    return static_cast<size_t>(std::max(1.0, std::ceil(model.intercept + model.slope * static_cast<double>(share))));
+    return static_cast<size_t>(std::max(1.0, std::ceil(model_generations(model, static_cast<double>(share)))));
 }
 
 double predicted_time(const node_capability& node, const size_t share, const size_t generationCount)
@@ -36,7 +46,7 @@ size_t capacity_within(const node_capability& node, const double deadlineMs, con
                        const size_t minIslandPopSize)
 {
     // The rate counts individuals times generations, so the work the deadline allows is divided by
-    // the generations; with a slope those grow with the share, N * (a + b * N) = work
+    // the generations; within the calibrated populations those follow the line, N * (a + b * N) = work
     const double work = deadlineMs * node.nodeWorkRate;
     const auto& model = node.generations;
     double share = 0;
@@ -44,14 +54,23 @@ size_t capacity_within(const node_capability& node, const double deadlineMs, con
     {
         share = work / static_cast<double>(std::max<size_t>(1, generationCount));
     }
-    else if (model.slope > 0)
+    else if (model.slope == 0)
     {
-        share = (std::sqrt(model.intercept * model.intercept + 4 * model.slope * work) - model.intercept)
-            / (2 * model.slope);
+        share = work / model.intercept;
+    }
+    else if (const double low = model_generations(model, model.minPopulation); work <= model.minPopulation * low)
+    {
+        share = work / low;
+    }
+    else if (const double high = model_generations(model, model.maxPopulation); work >= model.maxPopulation * high)
+    {
+        share = work / high;
     }
     else
     {
-        share = work / model.intercept;
+        // The root within the range for either sign, as the fit keeps the work rising there
+        share = (std::sqrt(model.intercept * model.intercept + 4 * model.slope * work) - model.intercept)
+            / (2 * model.slope);
     }
     const auto reachable = static_cast<size_t>(share);
 

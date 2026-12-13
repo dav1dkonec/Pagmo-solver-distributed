@@ -22,7 +22,7 @@ namespace
     constexpr std::array<double, 15> T_Critical{
         0, 12.71, 4.30, 3.18, 2.78, 2.57, 2.45, 2.36, 2.31, 2.26, 2.23, 2.20, 2.18, 2.16, 2.14};
 
-    // Line through the converged samples, if they have a significant positive slope
+    // Line through the converged samples, if they have a significant slope of either sign
     std::optional<generation_model> significant_line(const std::vector<stop_sample>& exact)
     {
         std::set<uint64_t> populations;
@@ -60,11 +60,18 @@ namespace
         }
         const double slopeError = std::sqrt(residuals / static_cast<double>(n - 2) / sxx);
 
-        if (slope <= 0 || slope < T_Critical.at(std::min(n - 2, T_Critical.size() - 1)) * slopeError)
+        if (std::abs(slope) < T_Critical.at(std::min(n - 2, T_Critical.size() - 1)) * slopeError)
         {
             return std::nullopt;
         }
-        return generation_model{intercept, slope};
+
+        // A falling line is kept only while a larger share is still more work, N * (a + b * N) rising
+        const auto [minPopulation, maxPopulation] = std::ranges::minmax(populations);
+        if (intercept + 2 * slope * static_cast<double>(maxPopulation) <= 0)
+        {
+            return std::nullopt;
+        }
+        return generation_model{intercept, slope, static_cast<double>(minPopulation), static_cast<double>(maxPopulation)};
     }
 }
 
@@ -91,7 +98,8 @@ std::optional<generation_estimate> fit_generations(const std::vector<stop_sample
     // A line from converged samples alone; the margin keeps a unit at the line converging
     if (const auto line = significant_line(exact))
     {
-        estimate.model = {line->intercept + windowGenerations, line->slope};
+        estimate.model = *line;
+        estimate.model.intercept += windowGenerations;
         estimate.basis = "regression";
         return estimate;
     }

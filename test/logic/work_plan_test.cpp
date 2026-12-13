@@ -209,16 +209,28 @@ TEST_CASE("Work plan - calibrated generations", "[work-plan]") {
         node_capability node = fast;
         node.generations = {117.3, 0};
         REQUIRE(planned_generations(node, 320, 150) == 118);
-        node.generations = {50, 0.125};
+        node.generations = {50, 0.125, 100, 400};
         REQUIRE(planned_generations(node, 320, 150) == 90);
+    }
+
+    SECTION("the line is not extrapolated beyond the calibrated populations") {
+        node_capability node = fast;
+        node.generations = {150, -0.1, 100, 400};
+        REQUIRE(planned_generations(node, 50, 150) == 140);
+        REQUIRE(planned_generations(node, 300, 150) == 120);
+        REQUIRE(planned_generations(node, 2000, 150) == 110);
     }
 
     SECTION("capacity is the inverse of the time at the planned generations") {
         node_capability node = slow;
-        for (const generation_model model : {generation_model{110, 0}, generation_model{50, 0.125}}) {
+        for (const generation_model model : {generation_model{110, 0}, generation_model{50, 0.125, 200, 800},
+                                             generation_model{150, -0.05, 200, 800}}) {
             node.generations = model;
-            const double deadline = predicted_time(node, 400, planned_generations(node, 400, GEN));
-            REQUIRE(capacity_within(node, deadline, GEN, MIN_ISLAND) == Catch::Approx(400).margin(1));
+            // Below, within and above the calibrated populations
+            for (const size_t share : {100, 400, 1200}) {
+                const double deadline = predicted_time(node, share, planned_generations(node, share, GEN));
+                REQUIRE(capacity_within(node, deadline, GEN, MIN_ISLAND) == Catch::Approx(share).margin(1));
+            }
         }
     }
 

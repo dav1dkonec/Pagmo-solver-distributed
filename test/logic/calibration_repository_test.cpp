@@ -111,14 +111,27 @@ TEST_CASE("Calibration - generations from samples", "[calibration]") {
         REQUIRE(std::string{estimate->basis} == "regression");
         REQUIRE(estimate->model.slope == Catch::Approx(0.1));
         REQUIRE(estimate->model.intercept == Catch::Approx(50 + WINDOW));
+        REQUIRE(estimate->model.minPopulation == 100);
+        REQUIRE(estimate->model.maxPopulation == 400);
     }
 
-    SECTION("a slope within the noise or a negative one falls back to the median") {
+    SECTION("a significant negative slope gives a line too") {
+        const std::vector<stop_sample> falling{exact(100, 120), exact(200, 110), exact(300, 100), exact(400, 90)};
+        const auto estimate = fit_generations(falling, WINDOW);
+        REQUIRE(std::string{estimate->basis} == "regression");
+        REQUIRE(estimate->model.slope == Catch::Approx(-0.1));
+        REQUIRE(estimate->model.intercept == Catch::Approx(130 + WINDOW));
+    }
+
+    SECTION("a slope within the noise falls back to the median") {
         const std::vector<stop_sample> noisy{exact(100, 110), exact(100, 95), exact(400, 100), exact(400, 112)};
         REQUIRE(std::string{fit_generations(noisy, WINDOW)->basis} == "median");
+    }
 
-        const std::vector<stop_sample> falling{exact(100, 120), exact(200, 110), exact(300, 100), exact(400, 90)};
-        REQUIRE(std::string{fit_generations(falling, WINDOW)->basis} == "median");
+    SECTION("a line falling so steeply that a larger share is less work falls back to the median") {
+        // 300 * 50 = 15000 individual generations, but 400 * 30 only 12000
+        const std::vector<stop_sample> steep{exact(100, 90), exact(200, 70), exact(300, 50), exact(400, 30)};
+        REQUIRE(std::string{fit_generations(steep, WINDOW)->basis} == "median");
     }
 
     SECTION("only the newest 16 samples count") {
