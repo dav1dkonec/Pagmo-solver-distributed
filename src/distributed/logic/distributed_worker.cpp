@@ -279,8 +279,26 @@ distributed_worker::distributed_worker(const std::string& controllerAddress,
 
 void distributed_worker::client_loop()
 {
-    // -1 means no poller timeout
-    _poller.wait(std::chrono::milliseconds{-1});
+    // One bad message is dropped; only the context shutdown (ETERM) leaves the loop
+    try
+    {
+        // -1 means no poller timeout
+        _poller.wait(std::chrono::milliseconds{-1});
+    }
+    catch (const zmq::error_t& e)
+    {
+        if (e.num() == ETERM)
+            throw;
+        dist_logger()->error("Worker dropped a message: {}", e.what());
+    }
+    catch (const std::exception& e)
+    {
+        dist_logger()->error("Worker dropped a message: {}", e.what());
+    }
+    catch (...)
+    {
+        dist_logger()->error("Worker dropped a message: unknown exception");
+    }
 }
 
 void distributed_worker::run_client()
@@ -290,14 +308,11 @@ void distributed_worker::run_client()
         try
         {
             for (;;)
-            {
-                _poller.wait(std::chrono::milliseconds{-1});
-            }
+                client_loop();
         }
-        catch (...)
+        catch (const zmq::error_t&)
         {
-            // poller throws an exception if it's interrupted, see destructor, this way we can shut down the thread
-            return;
+            // ETERM from the destructor's context shutdown
         }
     });
 }
@@ -308,14 +323,10 @@ distributed_worker::~distributed_worker()
 
     if (_clientThread.joinable())
     {
-        _workerSocket.get_socket().close();
-        _threadSocket.get_socket().close();
+        // Ends the client thread's wait; its sockets are closed after the join, from this thread
         _ctx.shutdown();
-
         _clientThread.join();
-
     }
-
 }
 
 //#####################################################################################

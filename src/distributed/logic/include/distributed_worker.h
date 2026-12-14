@@ -32,15 +32,17 @@ class distributed_worker : public logger_control
 
     std::string _workerId;
 
-    // With this we can check multiple sockets for message recv events in a callback-style syntax
-    zmq::active_poller_t _poller;
-
     // Work-related code should run on this thread, so we don't block the client message loop
     std::thread _workerThread;
     // The last result sent, kept until new work arrives, in case it was lost on a dropped connection
     std::vector<std::byte> _lastResults{};
     // Cannot use pair_socket here, because we also need udp_registry's handler to send messages to socket too
     distributed::router_socket _threadSocket;
+
+    // With this we can check multiple sockets for message recv events in a callback-style syntax.
+    // Declared after the sockets it watches: members are destroyed in reverse order,
+    // so it is gone before they close.
+    zmq::active_poller_t _poller;
 
     // Allows this network client to run in the background (function run_client)
     std::thread _clientThread;

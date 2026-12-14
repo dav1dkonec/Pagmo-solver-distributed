@@ -13,22 +13,7 @@ void distributed::pair_socket::send(const MsgType type, const std::vector<std::b
 
 std::tuple<MsgType, std::vector<std::byte>> distributed::pair_socket::receive()
 {
-    zmq::message_t typeMsg;
-    zmq::message_t payloadMsg;
+    const auto [msgType, frames] = receive_frames(0);
 
-    // No-discard
-    const auto r1 = _socket.recv(typeMsg);
-    const auto r2 = _socket.recv(payloadMsg);
-
-    // Identification of the message
-    int type;
-    std::memcpy(&type, typeMsg.data(), sizeof(type));
-
-    // The serialized message object
-    std::vector payloadBinary(
-        static_cast<std::byte*>(payloadMsg.data()),
-        static_cast<std::byte*>(payloadMsg.data()) + payloadMsg.size()
-    );
-
-    return {static_cast<MsgType>(type), payloadBinary};
+    return {msgType, frames.size() == 2 ? to_bytes(frames[1]) : std::vector<std::byte>{}};
 }

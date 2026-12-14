@@ -39,10 +39,12 @@ class distributed_controller
     int _reconnect_ivl_max;
 
     zmq::context_t _ctx;
-    zmq::active_poller_t _poller;
 
     distributed::router_socket _workersSocket;
     distributed::router_socket _islandsSocket;
+    // Declared after the sockets it watches: members are destroyed in reverse order,
+    // so it is gone before they close
+    zmq::active_poller_t _poller;
     std::thread _serverThread;
 
     // "Settings" such as worker performance metrics, saved and loaded from the filesystem; both are

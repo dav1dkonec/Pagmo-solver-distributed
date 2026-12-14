@@ -57,7 +57,8 @@ enum class MsgType
     WORK_FAILED,
     PUT_DLL,
     WORKER_INFO,
-    // To a worker that rejoined while holding a unit: send the result again if it has one
+    // To a worker that rejoined while holding a unit: send the result again if it has one.
+    // Keep it last in enum, received types are checked against it.
     RESEND_RESULTS
 };
 

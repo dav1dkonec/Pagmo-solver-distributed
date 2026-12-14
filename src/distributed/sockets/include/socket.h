@@ -1,6 +1,10 @@
 #pragma once
+#include <tuple>
+
 #include "zmq.hpp"
 #include <pagmo/s11n.hpp>
+
+#include "MsgType.h"
 
 #include "vector_serialize.h"
 
@@ -21,6 +25,11 @@ namespace distributed
         {
             return vector_serialize<Serializable>(payload);
         }
+
+        // Reads all frames of one message, so a malformed one cannot shift the frames of the next
+        [[nodiscard]] std::tuple<MsgType, std::vector<zmq::message_t>> receive_frames(size_t typeIndex);
+
+        [[nodiscard]] static std::vector<std::byte> to_bytes(const zmq::message_t& frame);
 
     public:
         virtual ~socket() = default;

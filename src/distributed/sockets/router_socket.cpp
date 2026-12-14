@@ -15,33 +15,8 @@ void distributed::router_socket::send(const std::string& receiverId, const MsgTy
 
 std::tuple<std::string, MsgType, std::vector<std::byte>> distributed::router_socket::receive()
 {
-    zmq::message_t identity;
-    zmq::message_t typeMsg;
-    zmq::message_t payloadMsg;
+    // Identity, type and, except for the ZeroMQ hello / disconnect messages, the payload
+    const auto [msgType, frames] = receive_frames(1);
 
-    // No-discard
-    const auto r0 = _socket.recv(identity);
-    const auto r1 = _socket.recv(typeMsg);
-
-    // Identification of the message
-    int type;
-    std::memcpy(&type, typeMsg.data(), sizeof(type));
-    MsgType msgType = static_cast<MsgType>(type);
-
-    // We have to add a special case for the ZeroMQ hello / disconnect messages.
-    // These messages cannot be multipart, so they cannot follow our protocol.
-    if (msgType != MsgType::WORKER_JOIN && msgType != MsgType::WORKER_LEAVE)
-    {
-        const auto r2 = _socket.recv(payloadMsg);
-
-        // The message payload
-        std::vector payloadBinary(
-            static_cast<std::byte*>(payloadMsg.data()),
-            static_cast<std::byte*>(payloadMsg.data()) + payloadMsg.size()
-        );
-
-        return {identity.to_string(), msgType, payloadBinary};
-    }
-
-    return {identity.to_string(), msgType, {}};
+    return {frames[0].to_string(), msgType, frames.size() == 3 ? to_bytes(frames[2]) : std::vector<std::byte>{}};
 }

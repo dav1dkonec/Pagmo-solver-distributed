@@ -376,7 +376,7 @@ distributed_controller::distributed_controller(const std::string& controllerAddr
         dist_logger()->error("Socket failed to bind to address {} due to the following error: {}", controllerAddress,
                            e.what());
         dist_logger()->error("Check if this port isn't already in use");
-        throw e;
+        throw;
     }
 
     // Possibly define the ipc:// address as some global constant? Make the address unique per process so we can run multiple controllers?
@@ -425,19 +425,29 @@ void distributed_controller::run_server()
 {
     _serverThread = std::thread([this]
     {
-        try
+        for (;;)
         {
-            for (;;)
+            // One bad message is dropped; only the context shutdown in the destructor ends the thread
+            try
             {
                 // Wakes at least once a second, so that departed workers are checked without a message
                 _poller.wait(std::chrono::milliseconds{1000});
                 _expire_departed_workers();
             }
-        }
-        catch (...)
-        {
-            // poller throws an exception if it's interrupted, see destructor, this way we can shut down the thread
-            return;
+            catch (const zmq::error_t& e)
+            {
+                if (e.num() == ETERM)
+                    return;
+                dist_logger()->error("Controller dropped a message: {}", e.what());
+            }
+            catch (const std::exception& e)
+            {
+                dist_logger()->error("Controller dropped a message: {}", e.what());
+            }
+            catch (...)
+            {
+                dist_logger()->error("Controller dropped a message: unknown exception");
+            }
         }
     });
 }
@@ -446,11 +456,8 @@ distributed_controller::~distributed_controller()
 {
     if (_serverThread.joinable())
     {
-        // This should shut down the poller and its thread
-        _workersSocket.get_socket().close();
-        _islandsSocket.get_socket().close();
+        // Ends the server thread's wait; its sockets are closed after the join, from this thread
         _ctx.shutdown();
-
         _serverThread.join();
     }
 
