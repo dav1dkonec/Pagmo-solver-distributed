@@ -26,6 +26,8 @@ struct work_allocation_record
     // them out. The worker's answer is ignored: this feeds the planner, and a node must not size
     // its own share.
     size_t unitGenerations{};
+    // The algorithm sent out; the worker's answer is not trusted to name it
+    std::string algoName;
 };
 
 

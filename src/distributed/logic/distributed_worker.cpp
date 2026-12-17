@@ -245,6 +245,8 @@ distributed_worker::distributed_worker(const std::string& controllerAddress,
     // Set maximal SYN packet intervals (for when controller is not reachable) exponentially increases to this value
     _workerSocket.get_socket().set(zmq::sockopt::reconnect_ivl_max, _reconnect_ivl_max);
 
+    _workerSocket.get_socket().set(zmq::sockopt::maxmsgsize, Maximum_Message_Size);
+
 
     // Set hello message for controller (will be sent to controller every time worker connects or reconnects)
     int connectMsg = static_cast<int>(MsgType::WORKER_JOIN);

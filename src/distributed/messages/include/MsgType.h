@@ -62,6 +62,10 @@ enum class MsgType
     RESEND_RESULTS
 };
 
+// Larger messages are dropped by ZeroMQ before any allocation. A work unit takes about 7 kB per
+// individual in the text archive, so this fits units of over 15 000 individuals.
+inline constexpr int64_t Maximum_Message_Size = int64_t{128} * 1024 * 1024;
+
 // Capabilities the controller cannot measure, sent by the worker right after it connects.
 class worker_info_request
 {

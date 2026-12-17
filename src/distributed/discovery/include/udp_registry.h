@@ -147,7 +147,8 @@ private:
     /**
      * Fetches the library from the provider and installs it as the local copy, but only if the
      * fetched file can actually be loaded by this process. An existing copy is kept on failure.
-     * @param remoteHash Hash the peer reported, if known; used to not re-fetch a rejected artifact
+     * @param remoteHash Hash the peer reported, if known; the fetched bytes must match it, and a
+     *                   rejected artifact is not fetched again
      * @return true if the local copy is now the fetched one
      */
     bool _install_lib_from_provider(const std::string& libName,

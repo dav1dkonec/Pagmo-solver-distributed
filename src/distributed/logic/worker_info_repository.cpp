@@ -75,6 +75,13 @@ void worker_info_repository::worker_started_work(const std::string& workerID)
 
 void worker_info_repository::worker_reported_cores(const std::string& workerID, const size_t coreCount)
 {
+    if (coreCount == 0 || coreCount > Maximum_Core_Count)
+    {
+        dist_logger()->warn("Worker {} reports {} cores, outside 1..{}; the report is ignored",
+                            workerID, coreCount, Maximum_Core_Count);
+        return;
+    }
+
     {
         std::scoped_lock lock(_mtx);
 

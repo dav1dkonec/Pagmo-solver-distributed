@@ -109,7 +109,7 @@ void distributed_controller::_handle_Workers_Socket_Msg()
                 break;
             }
 
-            const auto algoName = workResults.algo.get_name();
+            const auto& algoName = allocation.algoName;
             const bool nodeSample = [&]
             {
                 std::scoped_lock lock{_populationFreeGuard};
@@ -131,7 +131,7 @@ void distributed_controller::_handle_Workers_Socket_Msg()
                                     workResults.evaluations, stopGenerations, allocation.unitGenerations,
                                     workResults.pop.size(), workResults.stopTimeMs);
                 // A unit still improving at its end needed more, which is filed as a censored sample
-                _calibration().worker_stopped(workerId, workResults.algo.get_name(), workResults.pop.size(),
+                _calibration().worker_stopped(workerId, algoName, workResults.pop.size(),
                                               stopGenerations, !workResults.converged);
             }
             else if (workResults.evaluations != 0)
@@ -288,7 +288,8 @@ void distributed_controller::_allocate_worker_to_island(const std::string& islan
     // Erase this id, worker is no longer free, make a record for this allocation
     _freeWorkersPool.erase(workerId);
     _workAllocationMap.emplace(workerId, work_allocation_record{
-                                   islandId, workData, serializedData.generationCount
+                                   islandId, workData, serializedData.generationCount,
+                                   serializedData.algo.get_name()
                                });
 
     dist_logger()->debug("{} has been allocated {}", islandId, workerId);
@@ -350,6 +351,8 @@ distributed_controller::distributed_controller(const std::string& controllerAddr
 
     // TCP SYN max interval
     _workersSocket.get_socket().set(zmq::sockopt::reconnect_ivl_max, _reconnect_ivl_max);
+
+    _workersSocket.get_socket().set(zmq::sockopt::maxmsgsize, Maximum_Message_Size);
 
     // Set disconnect message for workers (will be sent to us if worker is disconnected)
     int disconnectMsg = static_cast<int>(MsgType::WORKER_LEAVE);

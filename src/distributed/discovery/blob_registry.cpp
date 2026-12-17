@@ -29,10 +29,14 @@ std::optional<std::vector<std::byte>> blob_registry::fetch(const std::string& ke
     // Held across the provider call, as in udp_registry: its socket identity serves one request.
     std::lock_guard<std::mutex> lock{_mutex};
 
-    const auto found = _blobs.find(key);
-    if (found != _blobs.end())
+    if (const auto found = _blobs.find(key); found != _blobs.end())
     {
         return found->second;
+    }
+
+    if (_fetched.contains(key))
+    {
+        return _fetched.get(key);
     }
 
     if (!_provider)
@@ -48,9 +52,16 @@ std::optional<std::vector<std::byte>> blob_registry::fetch(const std::string& ke
         return std::nullopt;
     }
 
+    // The key is derived from the content, so a corrupted or swapped blob does not match it
+    if (make_key(*fetched) != key)
+    {
+        dist_logger()->error("Blob {} from the controller does not match its key", key);
+        return std::nullopt;
+    }
+
     dist_logger()->debug("Fetched blob {} from the controller, {} B", key, fetched->size());
 
-    _blobs.insert_or_assign(key, *fetched);
+    _fetched.put(key, *fetched);
 
     return fetched;
 }

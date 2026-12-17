@@ -116,8 +116,12 @@ public:
      * Records what the worker itself knows about its hardware, see MsgType::WORKER_INFO. This is
      * also what admits it to the connected set, because a plan built without it would misjudge
      * the node; a worker reconnecting with a stored record is admitted by worker_joined().
+     * A count outside 1..Maximum_Core_Count is ignored, so the node is never admitted on it.
      */
     void worker_reported_cores(const std::string& workerID, size_t coreCount);
+
+    // Above any machine we may meet; keeps the planner's per-core products from overflowing
+    static constexpr size_t Maximum_Core_Count = 1024;
 
     // Drops every record, so that settings which could not be read are started over
     void clear();

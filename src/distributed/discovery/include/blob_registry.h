@@ -7,6 +7,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "lru_cache.h"
+
 /**
  * Process-wide store of named read-only blobs.
  *
@@ -27,7 +29,7 @@ public:
 
     /**
      * Returns the blob, fetching it through the provider if it is not held locally.
-     * A fetched blob is kept, so the provider is called at most once per key.
+     * The last few fetched blobs are kept, so a run calls the provider once per key.
      */
     std::optional<std::vector<std::byte>> fetch(const std::string& key);
 
@@ -51,7 +53,10 @@ public:
 
 private:
     mutable std::mutex _mutex{};
+    // Blobs put here are served to workers, so they are all kept
     std::unordered_map<std::string, std::vector<std::byte>> _blobs{};
+    // A worker outlives runs, so only the most recent fetched blobs are kept
+    lru_cache<std::vector<std::byte>> _fetched{2};
     blob_provider _provider{};
 
     blob_registry() = default;

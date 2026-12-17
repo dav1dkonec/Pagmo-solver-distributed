@@ -14,6 +14,9 @@ void udp_registry::initialize_udp(const std::string& name, const std::map<std::s
 {
     std::scoped_lock lock(_registryMutex);
 
+    if (!is_valid_lib_name(name))
+        throw std::runtime_error("Error: cannot initialize udp: the library name is not a plain name");
+
     dist_logger()->trace("initializing udp library: {}", name);
 
     // Only the entry for our own platform can be compared; artifacts of two platforms never
@@ -27,7 +30,13 @@ void udp_registry::initialize_udp(const std::string& name, const std::map<std::s
     }
     else
     {
-        // Computing our hash fetches the artifact first if we have none, see get_lib_as_file()
+        // With no local copy, fetch it now, while the peer's hash is at hand to check it against
+        if (!_find_local_lib(name) && !_install_lib_from_provider(name, peerHash->second))
+        {
+            throw std::runtime_error("Error: cannot initialize udp: " + name
+                                     + ", no artifact loadable on this platform is available.");
+        }
+
         const auto hash = get_lib_file_hash(name);
         if (!hash.has_value())
         {
@@ -77,6 +86,9 @@ std::shared_ptr<udp_base> udp_registry::construct_udp(const std::string& name, c
 {
     // Anything calling this needs to first acquire the mutex, without this there could be a race condition on if (_udp_provider)
     std::scoped_lock lock(_registryMutex);
+
+    if (!is_valid_lib_name(name))
+        throw std::runtime_error("Error: cannot construct udp: the library name is not a plain name");
 
     dist_logger()->trace("constructing an instance of: {}", name);
 
@@ -145,7 +157,7 @@ bool udp_registry::store_lib_for_platform(const std::string& libName, const std:
     std::scoped_lock lock(_registryMutex);
 
     const auto extension = dll_extension_for_tag(platformTag);
-    if (extension.empty() || _is_own_platform(platformTag))
+    if (!is_valid_lib_name(libName) || extension.empty() || _is_own_platform(platformTag))
     {
         return false;
     }
@@ -200,6 +212,12 @@ std::optional<std::vector<std::byte>> udp_registry::get_lib_as_file(const std::s
                                                                     const std::string& platformTag)
 {
     std::scoped_lock lock(_registryMutex);
+
+    // An unknown platform tag is rejected by _find_lib_for_platform
+    if (!is_valid_lib_name(libName))
+    {
+        return std::nullopt;
+    }
 
     dist_logger()->trace("get_lib_as_file: {} for platform {}", libName, platformTag);
 
@@ -368,6 +386,18 @@ bool udp_registry::_install_lib_from_provider(const std::string& libName,
     const auto libFile = _udp_provider(libName);
     if (!libFile.has_value())
         return false;
+
+    // Catches a corrupted or swapped file before it is written or loaded, not a dishonest peer
+    if (remoteHash.has_value())
+    {
+        SHA256 sha256;
+        if (sha256(libFile->data(), libFile->size()) != remoteHash.value())
+        {
+            dist_logger()->warn("The fetched copy of '{}' does not match the hash the peer announced", libName);
+            _rejectedRemoteHashes.insert(remoteHash.value());
+            return false;
+        }
+    }
 
     // Write the candidate next to the library and never over it, so that a failure leaves the
     // working copy untouched

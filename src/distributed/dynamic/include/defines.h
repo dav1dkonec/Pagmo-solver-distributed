@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <string>
 
 #if defined(WIN32)
@@ -122,16 +123,38 @@ inline std::string platform_tag()
 
 /*
  * Dynamic library extension used by the given platform tag, which is not necessarily ours.
- * Empty if the tag names an OS we do not know.
+ * Empty unless the tag is exactly one platform_tag() can produce; tags from peers form paths.
  */
 inline std::string dll_extension_for_tag(const std::string& platformTag)
 {
-    if (platformTag.starts_with("windows-"))
+    const auto dash = platformTag.find('-');
+    if (dash == std::string::npos)
+        return {};
+
+    const auto arch = platformTag.substr(dash + 1);
+    if (arch != "arm64" && arch != "x86_64" && arch != "arm" && arch != "x86")
+        return {};
+
+    const auto os = platformTag.substr(0, dash);
+    if (os == "windows")
         return ".dll";
-    if (platformTag.starts_with("darwin-"))
+    if (os == "darwin")
         return ".dylib";
-    if (platformTag.starts_with("linux-"))
+    if (os == "linux")
         return ".so";
 
     return {};
+}
+
+/*
+ * Library names come from peers and form file paths, so only plain names are accepted.
+ */
+inline bool is_valid_lib_name(const std::string& libName)
+{
+    return !libName.empty() && libName.size() <= 128 &&
+           std::all_of(libName.begin(), libName.end(), [](const char c)
+           {
+               return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                      c == '_' || c == '-';
+           });
 }
