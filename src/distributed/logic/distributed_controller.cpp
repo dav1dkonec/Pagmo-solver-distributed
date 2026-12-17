@@ -203,6 +203,12 @@ void distributed_controller::_handle_Workers_Socket_Msg()
 
     case MsgType::PUT_DLL:
         {
+            if (!_acceptPeerBuilds.load())
+            {
+                dist_logger()->info("Worker {} offered a build, peer builds are not accepted", workerId);
+                break;
+            }
+
             const auto request = vector_deserialize<put_dll_request>(binary);
 
             // The artifact is for a platform we cannot load, so it can only be taken on trust;
@@ -411,6 +417,11 @@ void distributed_controller::_expire_departed_workers()
             _allocate_island_work(record.islandId, record.workData);
         }
     }
+}
+
+void distributed_controller::set_accept_peer_builds(const bool accept)
+{
+    _acceptPeerBuilds.store(accept);
 }
 
 void distributed_controller::set_rejoin_timeout(const std::chrono::milliseconds timeout)

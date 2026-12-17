@@ -138,6 +138,9 @@ public:
     // A worker that drops off mid-unit keeps its unit this long before it goes to another node
     void set_worker_rejoin_timeout(std::chrono::milliseconds timeout);
 
+    // Whether builds offered by workers for other platforms are catalogued and served
+    void set_accept_peer_builds(bool accept);
+
     // Workers report when improvement fell below epsilon (relative) over windowGenerations generations
     void set_stopping_point(double epsilon, size_t windowGenerations);
 

@@ -551,6 +551,11 @@ void distributed_solver::set_worker_rejoin_timeout(const std::chrono::millisecon
     _controller.set_rejoin_timeout(timeout);
 }
 
+void distributed_solver::set_accept_peer_builds(const bool accept)
+{
+    _controller.set_accept_peer_builds(accept);
+}
+
 void distributed_solver::set_problem_fingerprint(std::string fingerprint)
 {
     _problemFingerprint = std::move(fingerprint);
