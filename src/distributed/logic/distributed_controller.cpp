@@ -1,6 +1,7 @@
 #include "distributed_controller.h"
 #include "logger_init.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 
@@ -163,7 +164,10 @@ void distributed_controller::_handle_Workers_Socket_Msg()
 
     case MsgType::WORK_FAILED:
         {
-            dist_logger()->warn("Worker {} could not serve its work unit", workerId);
+            // The reason is the worker's own text, so it is cut to a log line's length
+            const std::string reason{reinterpret_cast<const char*>(binary.data()), std::min<size_t>(binary.size(), 500)};
+            dist_logger()->warn("Worker {} could not serve its work unit: {}", workerId,
+                                reason.empty() ? "no reason given" : reason);
 
             // Keep it out of the free pool: a worker that cannot run this problem at all would
             // just fail every unit it is handed

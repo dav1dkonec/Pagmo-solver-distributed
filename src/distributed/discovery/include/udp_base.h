@@ -98,6 +98,9 @@ public:
     // Called before the first fitness() while has_required_blob() is false.
     virtual void accept_blob(const std::vector<std::byte>&) {}
 
+    // Throws, saying why, if this node lacks something the UDP needs; called before a unit evolves.
+    virtual void check_ready() const {}
+
 
     //#####################################################################################
     //# Other

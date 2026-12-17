@@ -36,6 +36,17 @@ void udp_dll_wrapper::_ensure_required_blob() const
     _blobReady.store(true, std::memory_order_release);
 }
 
+void udp_dll_wrapper::check_ready() const
+{
+    _ensure_required_blob();
+    _udpPtr->check_ready();
+}
+
+std::string udp_dll_wrapper::required_blob_key() const
+{
+    return _udpPtr->required_blob_key();
+}
+
 pagmo::vector_double udp_dll_wrapper::fitness(const pagmo::vector_double& dv) const
 {
     _ensure_required_blob();

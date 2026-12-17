@@ -76,6 +76,13 @@ public:
 
     [[nodiscard]] virtual std::string get_lib_file_name() const;
 
+    // Takes in the blob and lets the UDP check this node, outside any solver that would swallow
+    // the exception; throws with the reason
+    void check_ready() const;
+
+    // Key of the blob the wrapped UDP needs, empty if it is self-contained
+    std::string required_blob_key() const;
+
     // Every evaluation of this problem and of its later copies goes to the tracker
     void set_stop_tracker(std::shared_ptr<stop_tracker> tracker);
 

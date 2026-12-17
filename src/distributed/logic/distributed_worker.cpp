@@ -4,9 +4,12 @@
 
 #include <chrono>
 #include <cstdint>
+#include <format>
 #include <iostream>
+#include <unordered_set>
 
 #include "defines.h"
+#include "fitness_order.h"
 #include "stop_tracker.h"
 #include "udp_dll_wrapper.h"
 #include "vector_deserialize.h"
@@ -32,6 +35,50 @@ namespace
 
         dist_logger()->debug("Assuming 8 cores (cannot detect core count)");
         return 8;
+    }
+
+    // A node lacking a component the problem needs computes NaN, so it re-evaluates one individual
+    // the unit brought with a finite fitness before evolving; once per blob, as that costs one
+    // evaluation. Runs on the worker thread only.
+    void verify_node_evaluates(pagmo::population& pop)
+    {
+        auto* wrapper = pop.get_problem().extract<udp_dll_wrapper>();
+        if (!wrapper)
+        {
+            return;
+        }
+
+        wrapper->check_ready();
+
+        static std::unordered_set<std::string> verifiedBlobs;
+        const std::string blobKey = wrapper->required_blob_key();
+        if (!blobKey.empty() && verifiedBlobs.contains(blobKey))
+        {
+            return;
+        }
+
+        for (size_t i = 0; i < pop.size(); ++i)
+        {
+            const auto& carried = pop.get_f()[i];
+            if (!all_finite(carried))
+            {
+                continue;
+            }
+
+            // Not through pop's problem: the tracker is not armed yet, and this is no search
+            const auto here = wrapper->fitness(pop.get_x()[i]);
+            if (!all_finite(here))
+            {
+                throw std::runtime_error(std::format("the problem evaluates to {} here, the unit carries {} "
+                                                     "for the same individual; a component it needs is "
+                                                     "likely missing on this node", here.at(0), carried.at(0)));
+            }
+
+            // Both values in full, so nodes of different platforms can be compared
+            dist_logger()->info("Node check passed: {:.17g} here, the unit carries {:.17g}", here.at(0), carried.at(0));
+            verifiedBlobs.insert(blobKey);
+            return;
+        }
     }
 
     // Arms the tracker on pop's problem; the copies the unit evolves share it
@@ -204,6 +251,7 @@ void distributed_worker::_start_worker_thread(const std::vector<std::byte>& work
                 // Deserialization loads the UDP library, so it can throw
                 auto wct = vector_deserialize<work_container>(workData);
 
+                verify_node_evaluates(wct.pop);
                 _evolve_unit(wct.algo, wct.pop, wct.stopEpsilon, wct.stopWindowGenerations);
             }
             catch (const std::exception& e)
@@ -214,7 +262,10 @@ void distributed_worker::_start_worker_thread(const std::vector<std::byte>& work
                 distributed::dealer_socket output{this->_ctx};
                 output.set_routing_id("worker_main");
                 output.connect("inproc://thread_socket");
-                output.send(MsgType::WORK_FAILED);
+                // The reason goes along, so the controller's log says why the node was dropped
+                const std::string reason = e.what();
+                const auto bytes = reinterpret_cast<const std::byte*>(reason.data());
+                output.send(MsgType::WORK_FAILED, std::vector<std::byte>{bytes, bytes + reason.size()});
                 return;
             }
 
