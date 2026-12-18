@@ -15,6 +15,7 @@
 #include <cmath>
 #include <format>
 #include <map>
+#include <unordered_map>
 #include <ranges>
 
 void distributed_solver::_set_island_hints(pagmo::island& isl) const
@@ -421,10 +422,118 @@ void distributed_solver::evolve(const pagmo::problem& problem, const algorithm_f
         _islandWorkers.push_back(assignment.preferredWorkerId);
     }
 
-    // Start evolving
-    _archipelago.evolve(cycleCount);
+    // Start evolving; with replanning, every cycle but the last ends where all islands meet, so
+    // that the next one is planned on the rates it measured. The last one runs on its own, as before.
+    if (_replanEachCycle)
+    {
+        for (size_t cycle = 1; cycle < cycleCount; ++cycle)
+        {
+            _archipelago.evolve(1);
+            _archipelago.wait_check();
+            _rebalance_islands(populationSize, generationCount, algorithmNames, minIslandPopSize);
+        }
+        _archipelago.evolve(1);
+    }
+    else
+    {
+        _archipelago.evolve(cycleCount);
+    }
     // Clear the hints so they're not re-used next time
     _initialHints.clear();
+}
+
+void distributed_solver::_rebalance_islands(const size_t populationSize, const size_t generationCount,
+                                            const std::vector<std::string>& algorithmNames,
+                                            const size_t minIslandPopSize)
+{
+    std::unordered_map<std::string, size_t> planned;
+    for (const auto& assignment : _generate_work_plan(populationSize, generationCount, algorithmNames,
+                                                      minIslandPopSize))
+    {
+        planned[assignment.preferredWorkerId] = assignment.populationSize;
+    }
+
+    // An island keeps its size where the plan has no share for its node: one without a population,
+    // or a node the plan left out or lost; islands cannot be removed
+    const size_t islandCount = _archipelago.size();
+    std::vector<size_t> current(islandCount), target(islandCount);
+    size_t surplus = 0, deficit = 0;
+    for (size_t i = 0; i < islandCount; ++i)
+    {
+        current[i] = _archipelago[i].get_population().size();
+        const auto share = i < _islandWorkers.size() ? planned.find(_islandWorkers[i]) : planned.end();
+        target[i] = current[i] > 1 && share != planned.end() ? share->second : current[i];
+        surplus += current[i] > target[i] ? current[i] - target[i] : 0;
+        deficit += target[i] > current[i] ? target[i] - current[i] : 0;
+    }
+
+    // Only as many move as both sides allow, so the total population stays as it was
+    size_t toGive = std::min(surplus, deficit);
+    if (toGive == 0)
+    {
+        return;
+    }
+
+    std::vector<std::pair<pagmo::vector_double, pagmo::vector_double>> moving;
+    for (size_t i = 0; i < islandCount && toGive > 0; ++i)
+    {
+        if (current[i] <= target[i])
+        {
+            continue;
+        }
+
+        const size_t give = std::min(current[i] - target[i], toGive);
+        toGive -= give;
+
+        auto pop = _archipelago[i].get_population();
+        const auto ranked = get_best_N_individuals_indexes(pop.get_problem(), pop.get_f(), pop.size(), _better);
+        pagmo::population kept{pop.get_problem(), 0u, pop.get_seed()};
+        for (size_t r = 0; r < ranked.size(); ++r)
+        {
+            const auto idx = ranked[r];
+            if (r < ranked.size() - give)
+            {
+                kept.push_back(pop.get_x()[idx], pop.get_f()[idx]);
+            }
+            else
+            {
+                moving.emplace_back(pop.get_x()[idx], pop.get_f()[idx]);
+            }
+        }
+        _archipelago[i].set_population(kept);
+    }
+
+    for (size_t i = 0; i < islandCount && !moving.empty(); ++i)
+    {
+        if (target[i] <= current[i])
+        {
+            continue;
+        }
+
+        auto pop = _archipelago[i].get_population();
+        for (size_t take = std::min(target[i] - current[i], moving.size()); take > 0; --take)
+        {
+            pop.push_back(moving.back().first, moving.back().second);
+            moving.pop_back();
+        }
+        _archipelago[i].set_population(pop);
+    }
+
+    for (size_t i = 0; i < islandCount; ++i)
+    {
+        const size_t now = _archipelago[i].get_population().size();
+        if (now != current[i])
+        {
+            dist_logger()->info("Replanned island {} ({}): {} -> {} individuals", i,
+                                i < _islandWorkers.size() ? _islandWorkers[i] : std::string{"any worker"},
+                                current[i], now);
+        }
+    }
+}
+
+void distributed_solver::set_replan_each_cycle(const bool replan)
+{
+    _replanEachCycle = replan;
 }
 
 void distributed_solver::set_cycle_time_limit(const std::chrono::milliseconds limit)

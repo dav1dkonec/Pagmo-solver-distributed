@@ -65,6 +65,8 @@ class distributed_solver : public logger_control
     fitness_comparator _better{};
     // Algorithms that evolve no population, by name: local methods that start from one point
     std::unordered_set<std::string> _populationFree{};
+    // Whether the shares are planned again after every cycle from the rates it measured
+    bool _replanEachCycle = false;
 
     distributed_controller _controller;
     size_t _expectedWorkerCount;
@@ -89,6 +91,14 @@ class distributed_solver : public logger_control
     std::vector<island_assignment> _generate_work_plan(size_t populationSize, size_t generationCount,
                                                        const std::vector<std::string>& algorithmNames,
                                                        size_t minIslandPopSize);
+
+    /**
+     * Resizes the islands to a plan made from the rates measured so far. An island whose share
+     * shrank hands its worst individuals to those whose share grew, so the islands keep their own
+     * populations otherwise. Generation counts and the set of islands stay as first planned.
+     */
+    void _rebalance_islands(size_t populationSize, size_t generationCount,
+                            const std::vector<std::string>& algorithmNames, size_t minIslandPopSize);
 
 public:
     /**
@@ -146,6 +156,9 @@ public:
 
     // Stopping points of the following evolve() calls are filed as calibration of this problem
     void set_problem_fingerprint(std::string fingerprint);
+
+    // Plans the shares again after every cycle, at the cost of the islands waiting for each other
+    void set_replan_each_cycle(bool replan);
 
     // by_convergence cuts every node's generations alike so that the cycle keeps to this
     void set_cycle_time_limit(std::chrono::milliseconds limit);
