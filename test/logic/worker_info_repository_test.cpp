@@ -23,6 +23,19 @@ TEST_CASE("Worker Info Repository - join and leave", "[worker-info]") {
         REQUIRE(repo.get_worker_count() == 1);
     }
     
+    SECTION("a core count outside 1..Maximum_Core_Count is ignored") {
+        repo.worker_joined("worker1");
+
+        repo.worker_reported_cores("worker1", 0);
+        repo.worker_reported_cores("worker1", worker_info_repository::Maximum_Core_Count + 1);
+        repo.worker_reported_cores("worker1", SIZE_MAX);
+        REQUIRE(repo.get_worker_count() == 0);
+
+        repo.worker_reported_cores("worker1", worker_info_repository::Maximum_Core_Count);
+        REQUIRE(repo.get_worker_count() == 1);
+        REQUIRE(repo.get_worker_info("worker1")->coreCount == worker_info_repository::Maximum_Core_Count);
+    }
+    
     SECTION("worker leave removes from connected") {
         repo.worker_joined("worker1");
         repo.worker_reported_cores("worker1", 4);

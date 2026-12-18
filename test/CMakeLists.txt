@@ -31,6 +31,7 @@ add_executable(unit_tests_distributed_solver
     discovery/udp_registry_test.cpp
     discovery/stop_tracker_test.cpp
     discovery/progress_measure_test.cpp
+    discovery/peer_input_test.cpp
     
     # Phase 6: Socket Layer
     sockets/socket_roundtrip_test.cpp
@@ -48,6 +49,11 @@ target_link_libraries(unit_tests_distributed_solver PRIVATE
     pagmo
     cppzmq
     libzmq
+)
+
+# Any library that loads will do: the hash test must reach the point where only the hash refuses it
+target_compile_definitions(unit_tests_distributed_solver PRIVATE
+    LOADABLE_TEST_LIB="$<TARGET_FILE:libzmq>"
 )
 
 target_include_directories(unit_tests_distributed_solver PRIVATE
