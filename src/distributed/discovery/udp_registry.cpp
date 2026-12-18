@@ -6,6 +6,26 @@
 #include <fstream>
 #include <iostream>
 
+#if defined(WIN32)
+// Exported by the worker's executable; a DLL finds it there, see _shared_instance()
+extern "C" __declspec(dllexport) udp_registry* distributed_udp_registry()
+{
+    static udp_registry instance;
+    return &instance;
+}
+
+udp_registry& udp_registry::_shared_instance()
+{
+    static udp_registry* const instance = []
+    {
+        const auto shared = reinterpret_cast<udp_registry* (*)()>(
+            GetProcAddress(GetModuleHandleW(nullptr), "distributed_udp_registry"));
+        return shared ? shared() : distributed_udp_registry();
+    }();
+    return *instance;
+}
+#endif
+
 //#####################################################################################
 //# Public member functions
 //#####################################################################################

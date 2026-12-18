@@ -7,7 +7,13 @@
 #include <unordered_map>
 #include <vector>
 
+#include "defines.h"
 #include "lru_cache.h"
+
+#if defined(WIN32)
+class blob_registry;
+extern "C" __declspec(dllexport) blob_registry* distributed_blob_registry();
+#endif
 
 /**
  * Process-wide store of named read-only blobs.
@@ -21,8 +27,12 @@ class blob_registry
 public:
     static blob_registry& get()
     {
+#if defined(WIN32)
+        return _shared_instance();
+#else
         static blob_registry instance;
         return instance;
+#endif
     }
 
     using blob_provider = std::function<std::optional<std::vector<std::byte>>(const std::string&)>;
@@ -60,6 +70,12 @@ private:
     blob_provider _provider{};
 
     blob_registry() = default;
+
+#if defined(WIN32)
+    // Windows does not merge the copies of get() in the worker's DLLs, so they use the executable's
+    static blob_registry& _shared_instance();
+    friend blob_registry* ::distributed_blob_registry();
+#endif
 
 public:
     blob_registry(blob_registry const&) = delete;

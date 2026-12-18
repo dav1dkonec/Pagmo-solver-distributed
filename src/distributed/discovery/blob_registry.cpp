@@ -4,6 +4,26 @@
 
 #include "logger_init.h"
 
+#if defined(WIN32)
+// Exported by the worker's executable; a DLL finds it there, see _shared_instance()
+extern "C" __declspec(dllexport) blob_registry* distributed_blob_registry()
+{
+    static blob_registry instance;
+    return &instance;
+}
+
+blob_registry& blob_registry::_shared_instance()
+{
+    static blob_registry* const instance = []
+    {
+        const auto shared = reinterpret_cast<blob_registry* (*)()>(
+            GetProcAddress(GetModuleHandleW(nullptr), "distributed_blob_registry"));
+        return shared ? shared() : distributed_blob_registry();
+    }();
+    return *instance;
+}
+#endif
+
 std::optional<std::vector<std::byte>> blob_registry::lookup(const std::string& key) const
 {
     std::lock_guard<std::mutex> lock{_mutex};

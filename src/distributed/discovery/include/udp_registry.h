@@ -17,6 +17,11 @@
 #include "lru_cache.h"
 #include "udp_base.h"
 
+#if defined(WIN32)
+class udp_registry;
+extern "C" __declspec(dllexport) udp_registry* distributed_udp_registry();
+#endif
+
 /**
  * A "service discovery" object implemented as singleton.
  * Allows any part of the application to request and load a UDP (User Defined Problems) from a dynamically loaded library.
@@ -30,8 +35,12 @@ public:
      */
     static udp_registry& get()
     {
+#if defined(WIN32)
+        return _shared_instance();
+#else
         static udp_registry instance;
         return instance;
+#endif
     }
 
     /**
@@ -199,6 +208,12 @@ private:
     void _delete_lib_file(const std::string& libName);
 
     udp_registry() = default;
+
+#if defined(WIN32)
+    // Windows does not merge the copies of get() in the worker's DLLs, so they use the executable's
+    static udp_registry& _shared_instance();
+    friend udp_registry* ::distributed_udp_registry();
+#endif
 
 public:
     udp_registry(udp_registry const&) = delete;
