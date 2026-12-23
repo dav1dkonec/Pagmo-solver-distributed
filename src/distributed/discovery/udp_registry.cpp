@@ -6,6 +6,15 @@
 #include <fstream>
 #include <iostream>
 
+namespace
+{
+    // Hash of our own build that a catalogue entry was stored against
+    std::filesystem::path base_file(const std::filesystem::path& entry)
+    {
+        return entry.string() + ".base";
+    }
+}
+
 #if defined(WIN32)
 // Exported by the worker's executable; a DLL finds it there, see _shared_instance()
 extern "C" __declspec(dllexport) udp_registry* distributed_udp_registry()
@@ -188,8 +197,16 @@ bool udp_registry::store_lib_for_platform(const std::string& libName, const std:
         return false;
     }
 
+    // Without our own build there is no version to tie the entry to
+    const auto ownHash = get_lib_file_hash(libName);
+    if (!ownHash.has_value())
+    {
+        return false;
+    }
+
     std::filesystem::create_directories(entry.parent_path());
     _write_lib_file(entry, libFile);
+    std::ofstream{base_file(entry), std::ios::trunc} << ownHash.value();
 
     dist_logger()->info("Catalogued a peer's build of '{}' for platform {}", libName, platformTag);
     return true;
@@ -353,7 +370,7 @@ std::map<std::string, std::string> udp_registry::get_lib_file_hashes(const std::
             continue;
 
         const auto tag = entry.path().filename().string();
-        if (dll_extension_for_tag(tag).empty())
+        if (dll_extension_for_tag(tag).empty() || !_keep_catalogue_entry(libName, tag))
             continue;
 
         if (const auto hash = get_lib_file_hash(libName, tag); hash.has_value())
@@ -524,6 +541,35 @@ std::optional<std::filesystem::path> udp_registry::_find_lib_for_platform(const 
     }
 
     return entry;
+}
+
+bool udp_registry::_keep_catalogue_entry(const std::string& libName, const std::string& platformTag)
+{
+    const auto entry = _find_lib_for_platform(libName, platformTag);
+    if (!entry.has_value())
+    {
+        return false;
+    }
+
+    std::string base;
+    std::ifstream{base_file(entry.value())} >> base;
+
+    // A missing own build gives nothing to compare with, so the entry stays as it is
+    const auto ownHash = get_lib_file_hash(libName);
+    if (!ownHash.has_value() || base == ownHash.value())
+    {
+        return true;
+    }
+
+    std::error_code ignored;
+    std::filesystem::remove(entry.value(), ignored);
+    std::filesystem::remove(base_file(entry.value()), ignored);
+    _hash_cache.erase(platformTag + "/" + libName);
+    _libFilesBuffer.erase(entry->string());
+
+    dist_logger()->info("Dropped the catalogued build of '{}' for platform {}: it was stored against "
+                        "another build of ours, the platform's node offers it again", libName, platformTag);
+    return false;
 }
 
 std::optional<std::filesystem::path> udp_registry::_find_local_lib(const std::string& libName) const

@@ -84,7 +84,8 @@ public:
 
     /**
      * Stores a peer's build as the catalogue entry for its platform. An existing entry is never
-     * replaced, so a peer cannot substitute an artifact this node already serves.
+     * replaced, so a peer cannot substitute an artifact this node already serves. The entry records
+     * the hash of our own build, which it is valid with.
      * @return true if the entry is now stored
      */
     bool store_lib_for_platform(const std::string& libName, const std::string& platformTag,
@@ -186,6 +187,13 @@ private:
                                                                 const std::string& platformTag) const;
 
     bool _is_own_platform(const std::string& platformTag) const;
+
+    /**
+     * Drops the catalogue entry unless it was stored against our current build, so that a peer
+     * build made for an earlier version is not served after we were rebuilt
+     * @return true if the entry exists and is kept
+     */
+    bool _keep_catalogue_entry(const std::string& libName, const std::string& platformTag);
 
     /**
      * Offers our build of the library to the peer, at most once per library

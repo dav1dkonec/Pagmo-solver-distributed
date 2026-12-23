@@ -93,15 +93,47 @@ TEST_CASE("Peer input - registry refuses names and tags that would form paths", 
     REQUIRE(std::filesystem::is_empty(cache));
     REQUIRE_FALSE(std::filesystem::exists(cache.parent_path() / "evil"));
 
+    const auto entry = cache / foreign_tag() / ("peer_lib" + dll_extension_for_tag(foreign_tag()));
+
+    SECTION("without a build of our own nothing is catalogued")
+    {
+        REQUIRE_FALSE(udp_registry::get().store_lib_for_platform("peer_lib", foreign_tag(), content));
+        REQUIRE_FALSE(std::filesystem::exists(entry));
+    }
+
+    // Our own build, which catalogue entries are tied to
+    std::ofstream{cache / ("peer_lib" + portable_dll_extension()), std::ios::binary} << "own build";
+
     SECTION("a valid peer build is catalogued once and never replaced")
     {
-        const auto entry = cache / foreign_tag() / ("peer_lib" + dll_extension_for_tag(foreign_tag()));
-
         REQUIRE(udp_registry::get().store_lib_for_platform("peer_lib", foreign_tag(), content));
         REQUIRE(std::filesystem::exists(entry));
+        REQUIRE(udp_registry::get().get_lib_file_hashes("peer_lib").contains(foreign_tag()));
 
         REQUIRE_FALSE(udp_registry::get().store_lib_for_platform("peer_lib", foreign_tag(), bytes_of("other")));
         REQUIRE(read_file(entry) == content);
+    }
+
+    SECTION("an entry stored against another build of ours is dropped, and can be supplied again")
+    {
+        REQUIRE(udp_registry::get().store_lib_for_platform("peer_lib", foreign_tag(), content));
+        std::ofstream{entry.string() + ".base", std::ios::trunc} << "an earlier build";
+
+        REQUIRE_FALSE(udp_registry::get().get_lib_file_hashes("peer_lib").contains(foreign_tag()));
+        REQUIRE_FALSE(std::filesystem::exists(entry));
+
+        REQUIRE(udp_registry::get().store_lib_for_platform("peer_lib", foreign_tag(), bytes_of("rebuilt")));
+        REQUIRE(udp_registry::get().get_lib_file_hashes("peer_lib").contains(foreign_tag()));
+        REQUIRE(read_file(entry) == bytes_of("rebuilt"));
+    }
+
+    SECTION("an entry without a recorded build of ours is dropped")
+    {
+        std::filesystem::create_directories(entry.parent_path());
+        std::ofstream{entry, std::ios::binary} << "catalogued before entries were tied to a build";
+
+        REQUIRE_FALSE(udp_registry::get().get_lib_file_hashes("peer_lib").contains(foreign_tag()));
+        REQUIRE_FALSE(std::filesystem::exists(entry));
     }
 
     remove_dir(cache);
