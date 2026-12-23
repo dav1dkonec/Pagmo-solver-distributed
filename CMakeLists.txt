@@ -93,6 +93,8 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/external/Catch2/extras")
 # libzmq
 # IMPORTANT: CMake generation step ends with ninja error if this is not set to OFF
 set(ENABLE_PRECOMPILED  OFF CACHE BOOL "" FORCE)
+# The sockets use the draft API (active_poller_t, hello_msg); libzmq turns it on only in a git checkout
+set(ENABLE_DRAFTS ON CACHE BOOL "" FORCE)
 add_subdirectory(./external/libzmq)
 
 # So the EXE find this dll
