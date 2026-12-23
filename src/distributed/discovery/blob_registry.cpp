@@ -1,8 +1,7 @@
 #include "blob_registry.h"
 
-#include <cstdio>
-
 #include "logger_init.h"
+#include "sha256.h"
 
 #if defined(WIN32)
 // Exported by the worker's executable; a DLL finds it there, see _shared_instance()
@@ -88,17 +87,7 @@ std::optional<std::vector<std::byte>> blob_registry::fetch(const std::string& ke
 
 std::string blob_registry::make_key(const std::vector<std::byte>& data)
 {
-    // FNV-1a; distinguishes data sets within a run, not an attacker's chosen collisions.
-    uint64_t hash = 1469598103934665603ull;
-    for (const std::byte b : data)
-    {
-        hash ^= static_cast<uint64_t>(b);
-        hash *= 1099511628211ull;
-    }
-
-    char buffer[32];
-    std::snprintf(buffer, sizeof(buffer), "blob_%016llx_%zu",
-                  static_cast<unsigned long long>(hash), data.size());
-
-    return buffer;
+    // SHA-256, as for libraries; detects corrupted or swapped data, trust would need a signature
+    SHA256 sha256;
+    return "blob_" + sha256(data.data(), data.size());
 }
